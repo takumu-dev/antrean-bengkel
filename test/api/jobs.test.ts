@@ -213,11 +213,27 @@ test("a changed plate gives the job that an earlier try of the same form added",
   const response = await addJob(changed);
 
   expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ job: { id: 3, plate: "D1234ABC" } });
+  expect(await response.json()).toEqual({
+    error: "earlier_try_saved",
+    job: { id: 3, ...newJob, status: "waiting" },
+  });
   expect(await count("job")).toBe(3);
 
   expect((await addJob({ ...changed, acceptsSecondJob: true })).status).toBe(201);
   expect(await count("job")).toBe(4);
+});
+
+test("the job of an earlier try comes before an older job with the same plate", async () => {
+  const earlier = crypto.randomUUID();
+  await addJob({ plate: "B1234XYZ", requestNumber: earlier, acceptsSecondJob: true });
+
+  const response = await addJob({
+    plate: "B1234XYZ",
+    problem: "Ganti ban",
+    earlierRequestNumbers: [earlier],
+  });
+
+  expect(await response.json()).toMatchObject({ error: "earlier_try_saved", job: { id: 3 } });
 });
 
 test("an earlier try that did not reach the server has no effect", async () => {

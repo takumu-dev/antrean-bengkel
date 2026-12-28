@@ -37,6 +37,8 @@ export function Field({ label, error, hint, children }: FieldProps): JSX.Element
 }
 
 interface QuestionProps {
+  /** What the person must know before the answer. */
+  readonly note?: string | undefined;
   readonly question: string;
   readonly yes: string;
   readonly no?: string;
@@ -45,16 +47,28 @@ interface QuestionProps {
 }
 
 /** Asks "Are you sure?" and blocks the page until the person answers. */
-export function Question({ question, yes, no = text.no, onYes, onNo }: QuestionProps): JSX.Element {
+export function Question(props: QuestionProps): JSX.Element {
+  const { note, question, yes, no = text.no, onYes, onNo } = props;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const questionId = useId();
+  const noteId = `${questionId}-note`;
   useEffect(() => {
     dialogRef.current?.showModal();
   }, []);
 
   return (
     // The Escape key, and the "back" button of new phones, close the dialog without a click.
-    <dialog ref={dialogRef} aria-labelledby={questionId} onClose={onNo}>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={questionId}
+      aria-describedby={note === undefined ? undefined : noteId}
+      onClose={onNo}
+    >
+      {note !== undefined && (
+        <p id={noteId} class="question-note">
+          {note}
+        </p>
+      )}
       <p id={questionId}>{question}</p>
       <button type="button" onClick={onYes}>
         {yes}

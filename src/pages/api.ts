@@ -17,7 +17,10 @@ export async function fetchSampleStaff(): Promise<readonly StaffMember[] | undef
 }
 
 export type SaveResult =
-  | { readonly outcome: "saved" | "plate_has_open_job"; readonly job: QueueJob }
+  | {
+      readonly outcome: "saved" | "plate_has_open_job" | "earlier_try_saved";
+      readonly job: QueueJob;
+    }
   | { readonly outcome: "not_saved" };
 
 /** The job is saved only if the server says so. */
@@ -32,7 +35,8 @@ export async function saveNewJob(input: NewJob, staffId: number): Promise<SaveRe
   }
   const openJob = readProperty(answer?.body, "job");
   if (answer?.status === 409 && isQueueJob(openJob)) {
-    return { outcome: "plate_has_open_job", job: openJob };
+    const isOfEarlierTry = readProperty(answer.body, "error") === "earlier_try_saved";
+    return { outcome: isOfEarlierTry ? "earlier_try_saved" : "plate_has_open_job", job: openJob };
   }
   return { outcome: "not_saved" };
 }
