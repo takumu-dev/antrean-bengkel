@@ -203,7 +203,10 @@ test("a mechanic takes the oldest permitted job, and confirms a second one", asy
   await expect(page.getByRole("dialog")).toContainText("AG 5540 YV");
   await page.getByRole("dialog").getByRole("button", { name: "Ya, kerjakan" }).click();
   // The second waiting job has a different named mechanic.
-  await expect(page.getByRole("article", { name: "AE 3365 JM" })).toContainText("Dikerjakan");
+  const second = page.getByRole("article", { name: "AE 3365 JM" });
+  await expect(second).toContainText("Dikerjakan");
+  await expect(page.getByRole("status")).toHaveText("AE 3365 JM sekarang Anda kerjakan.");
+  await expect(second).toBeInViewport({ ratio: 1 });
 
   await page
     .getByRole("article", { name: "AG 5540 YV" })
@@ -243,7 +246,9 @@ test("a mechanic confirms that they continue a job while another job is in repai
   await paused.getByRole("button", { name: "Lanjut kerjakan" }).click();
 
   const question = page.getByRole("dialog");
-  await expect(question).toContainText("AG 5540 YV masih Anda kerjakan. Yakin mau melanjutkan");
+  await expect(question).toContainText(
+    "AG 5540 YV masih Anda kerjakan. Yakin mau melanjutkan N 2718 EKA juga?",
+  );
   await question.getByRole("button", { name: "Ya, lanjutkan" }).click();
   await expect(paused).toContainText("Dikerjakan");
 });

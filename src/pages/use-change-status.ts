@@ -1,12 +1,11 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { StaffJob, StatusChange, StatusChangeRequest } from "../shared/job.ts";
 import { formatPlate } from "../shared/plate.ts";
 import type { StaffName } from "../shared/staff.ts";
 import { changeStatus, type ChangeStatusResult } from "./api.ts";
 import { text } from "./text.ts";
 import type { LiveQueue } from "./use-queue.ts";
-
-const messageMs = 10_000;
+import { useShortTime } from "./use-short-time.ts";
 
 /** The server possibly did this request, but the phone got no answer. */
 interface FailedTry {
@@ -32,17 +31,7 @@ export function useChangeStatus(person: StaffName, queue: LiveQueue): ChangeOfSt
   /** The last failed try of each job. The newest one is first. */
   const [failedTries, setFailedTries] = useState<readonly FailedTry[]>([]);
   /** The person must know that the job is already collected. */
-  const [isTooLate, setIsTooLate] = useState(false);
-
-  useEffect(() => {
-    if (!isTooLate) return undefined;
-    const timer = window.setTimeout(() => {
-      setIsTooLate(false);
-    }, messageMs);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [isTooLate]);
+  const [isTooLate, setIsTooLate] = useShortTime<true>();
 
   async function change(
     job: StaffJob,
@@ -62,7 +51,7 @@ export function useChangeStatus(person: StaffName, queue: LiveQueue): ChangeOfSt
       version: job.version,
       acceptsOneMore,
     };
-    setIsTooLate(false);
+    setIsTooLate(undefined);
     const result = await changeStatus(job.id, request, person.id);
     setFailedTries((old) => [
       ...(result.outcome === "not_saved" ? [{ job, request }] : []),
@@ -86,8 +75,9 @@ export function useChangeStatus(person: StaffName, queue: LiveQueue): ChangeOfSt
   }
 
   const failedTry = failedTries.find(isStillFailed);
-  const message = isTooLate
-    ? text.job.alreadyCollected
-    : failedTry && text.job.notSaved(formatPlate(failedTry.job.plate));
+  const message =
+    isTooLate === true
+      ? text.job.alreadyCollected
+      : failedTry && text.job.notSaved(formatPlate(failedTry.job.plate));
   return { message, changeStatus: change };
 }

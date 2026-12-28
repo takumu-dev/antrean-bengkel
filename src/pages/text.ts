@@ -42,9 +42,9 @@ export const text = {
     wrongNameOrPin: "Nama atau PIN salah.",
     locked: (time: string) =>
       `Terlalu banyak percobaan yang salah. Coba lagi setelah pukul ${time}.`,
-    noAnswer: "Belum masuk. Periksa koneksi internet, lalu coba lagi.",
+    noAnswer: "Anda belum masuk. Periksa koneksi internet, lalu coba lagi.",
     signOut: "Keluar",
-    notSignedOut: "Belum keluar. Periksa koneksi internet, lalu coba lagi.",
+    notSignedOut: "Anda belum keluar. Periksa koneksi internet, lalu coba lagi.",
   },
 
   /** For the first owner, or for an owner who lost the PIN. */
@@ -52,7 +52,7 @@ export const text = {
     title: "Atur PIN pemilik",
     code: "Kode",
     codeHint: "Kode ini hanya bisa dipakai satu kali.",
-    wrongCode: "Kode ini salah, sudah dipakai, atau sudah lewat 24 jam.",
+    wrongCode: "Kode ini salah, sudah dipakai, atau sudah kedaluwarsa (lebih dari 24 jam).",
     /** The code works one time only, so a second try with it is not useful. */
     noAnswer:
       "Tidak ada jawaban dari server. PIN baru mungkin sudah tersimpan. Coba masuk dengan PIN itu.",
@@ -75,6 +75,7 @@ export const text = {
     nothingWaits: "Tidak ada motor yang menunggu untuk Anda.",
     waitingForOthers: (count: number) => `${count.toString()} motor menunggu mekanik lain.`,
     noJobs: "Anda belum mengerjakan motor.",
+    taken: (plate: string) => `${plate} sekarang Anda kerjakan.`,
     takeOneMore: (plate: string) =>
       `${plate} masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?`,
     yes: "Ya, kerjakan",
@@ -110,8 +111,8 @@ export const text = {
       ready_undone: "Urungkan",
       collected: "Sudah diambil pelanggan",
     } satisfies Record<StatusChange, string>,
-    continueToo: (plate: string) =>
-      `${plate} masih Anda kerjakan. Yakin mau melanjutkan motor ini juga?`,
+    continueToo: (plateInRepair: string, plate: string) =>
+      `${plateInRepair} masih Anda kerjakan. Yakin mau melanjutkan ${plate} juga?`,
     yesContinue: "Ya, lanjutkan",
     notSaved: (plate: string) =>
       `Status ${plate} belum tersimpan. Periksa koneksi internet, lalu coba lagi.`,

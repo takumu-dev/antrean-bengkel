@@ -514,7 +514,7 @@ test("a mechanic with a different job in repair gets a question before they cont
   const question = page.getByRole("dialog");
   await tapTwoTimes(statusButton(card(page, paused), "in_repair"));
   await expect(question).toContainText(
-    "B 2222 AA masih Anda kerjakan. Yakin mau melanjutkan motor ini juga?",
+    "B 2222 AA masih Anda kerjakan. Yakin mau melanjutkan B 1111 AA juga?",
   );
   await question.getByRole("button", { name: "Batal" }).click();
   await expect(question).toBeHidden();

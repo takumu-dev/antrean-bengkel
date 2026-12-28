@@ -13,6 +13,7 @@ export type ChangeStatus = (
 ) => JobToAskAbout | Promise<JobToAskAbout>;
 
 interface StatusButtonsProps {
+  readonly plate: string;
   readonly changes: readonly StatusChange[];
   /** The page saves a different change. */
   readonly isDisabled?: boolean;
@@ -26,7 +27,7 @@ type ButtonState =
 
 /** The normal changes of section 5.1 of the specification. "Take next" has its own button. */
 export function StatusButtons(props: StatusButtonsProps): JSX.Element {
-  const { changes, isDisabled = false, onChange } = props;
+  const { plate, changes, isDisabled = false, onChange } = props;
   const [state, setState] = useState<ButtonState>({ step: "ready" });
   // Another person can change the job while the question is open. Then the question is wrong.
   if (state.step === "asking" && !changes.includes(state.change)) setState({ step: "ready" });
@@ -68,7 +69,7 @@ export function StatusButtons(props: StatusButtonsProps): JSX.Element {
       ))}
       {state.step === "asking" && (
         <Question
-          question={text.job.continueToo(formatPlate(state.plate))}
+          question={text.job.continueToo(formatPlate(state.plate), formatPlate(plate))}
           yes={text.job.yesContinue}
           onYes={() => void save(state.change, true)}
           onNo={() => {

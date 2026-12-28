@@ -139,7 +139,7 @@ test("without a connection, the page says that the person is not signed in", asy
   await fillSignIn(page, "Dewi");
   await signInButton(page).click();
   await expect(page.getByRole("alert")).toHaveText(
-    "Belum masuk. Periksa koneksi internet, lalu coba lagi.",
+    "Anda belum masuk. Periksa koneksi internet, lalu coba lagi.",
   );
 
   await page.unroute("/api/sign-in");
@@ -298,7 +298,7 @@ test("a sign-out without a connection says that the person is still signed in", 
   await page.route("/api/sign-out", (route) => route.abort());
   await page.getByRole("button", { name: "Keluar" }).click();
   await expect(page.getByRole("alert")).toHaveText(
-    "Belum keluar. Periksa koneksi internet, lalu coba lagi.",
+    "Anda belum keluar. Periksa koneksi internet, lalu coba lagi.",
   );
 
   await page.unroute("/api/sign-out");
@@ -334,7 +334,7 @@ test("the operator makes a setup code with a command, and a new owner uses it", 
   await page.getByLabel("PIN").fill("975310");
   await save.click();
   await expect(page.getByRole("alert")).toHaveText(
-    "Kode ini salah, sudah dipakai, atau sudah lewat 24 jam.",
+    "Kode ini salah, sudah dipakai, atau sudah kedaluwarsa (lebih dari 24 jam).",
   );
 });
 

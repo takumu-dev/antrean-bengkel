@@ -564,6 +564,10 @@ h1.plate {
   text-align: center;
 }
 
+.message.good {
+  background: #166534;
+}
+
 /*
  * On "Pekerjaan saya", a message must not change the height of the page. If it did, the browser could
  * move the cards when the message goes away. The page has an empty space at its end for the messages.
@@ -577,6 +581,11 @@ h1.plate {
 
 .fixed-cards main {
   padding-bottom: 9.5rem;
+}
+
+/* The row at the top, the messages and the links to the screens must not cover a new card. */
+.fixed-cards .card {
+  scroll-margin: 3.75rem 0 13.25rem;
 }
 
 nav {

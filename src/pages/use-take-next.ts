@@ -3,6 +3,7 @@ import { isOpenState, type QueueJob, type StaffJob, type TakeNextRequest } from 
 import type { StaffName } from "../shared/staff.ts";
 import { takeNextJob } from "./api.ts";
 import type { LiveQueue } from "./use-queue.ts";
+import { useShortTime } from "./use-short-time.ts";
 
 /** The server possibly did this request, but the phone got no answer. */
 interface FailedTry {
@@ -13,6 +14,8 @@ interface FailedTry {
 
 export interface TakeNext {
   readonly hasFailed: boolean;
+  /** The job that the mechanic took in the last 10 seconds. */
+  readonly takenJobId: number | undefined;
   /** Returns the job that the mechanic still has in repair, if the app must ask about it first. */
   readonly takeNext: (acceptsOneMore: boolean) => Promise<QueueJob | undefined>;
 }
@@ -23,6 +26,7 @@ export interface TakeNext {
  */
 export function useTakeNext({ id: mechanicId }: StaffName, queue: LiveQueue): TakeNext {
   const [failedTry, setFailedTry] = useState<FailedTry>();
+  const [takenJobId, setTakenJobId] = useShortTime<number>();
   const jobs = queue.data?.jobs;
 
   // If only the answer was lost, the new job comes with an update of the list. Then the try is not
@@ -31,10 +35,11 @@ export function useTakeNext({ id: mechanicId }: StaffName, queue: LiveQueue): Ta
   useEffect(() => {
     if (failedTry === undefined || jobs === undefined) return;
     const { jobIdsBefore } = failedTry;
-    if (idsOfOwnJobs(mechanicId, jobs).some((id) => !jobIdsBefore.includes(id))) {
-      setFailedTry(undefined);
-    }
-  }, [mechanicId, failedTry, jobs]);
+    const newJobId = idsOfOwnJobs(mechanicId, jobs).find((id) => !jobIdsBefore.includes(id));
+    if (newJobId === undefined) return;
+    setFailedTry(undefined);
+    setTakenJobId(newJobId);
+  }, [mechanicId, failedTry, jobs, setTakenJobId]);
 
   async function takeNext(acceptsOneMore: boolean): Promise<QueueJob | undefined> {
     // The server does a request with the same number one time only.
@@ -42,14 +47,18 @@ export function useTakeNext({ id: mechanicId }: StaffName, queue: LiveQueue): Ta
       request: { requestNumber: crypto.randomUUID(), acceptsOneMore },
       jobIdsBefore: idsOfOwnJobs(mechanicId, jobs ?? []),
     };
+    setTakenJobId(undefined);
     const result = await takeNextJob(thisTry.request, mechanicId);
     setFailedTry(result.outcome === "not_saved" ? thisTry : undefined);
-    if (result.outcome === "taken") queue.showSavedJob(result.job);
+    if (result.outcome === "taken") {
+      queue.showSavedJob(result.job);
+      setTakenJobId(result.job.id);
+    }
     if (result.outcome === "no_job_waits") queue.showJobs(result.jobs);
     return result.outcome === "has_job_in_repair" ? result.job : undefined;
   }
 
-  return { hasFailed: failedTry !== undefined, takeNext };
+  return { hasFailed: failedTry !== undefined, takenJobId, takeNext };
 }
 
 /**

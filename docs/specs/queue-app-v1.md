@@ -141,11 +141,12 @@ These statements must always be true:
 ### 5.3 "Take next" and "continue" in special cases
 
 - **Two mechanics press at the same time.** Each one gets a different job. If only one job is left, the second mechanic sees that no job waits for them.
+- **The mechanic takes a job.** The page moves to the card of the new job, also when the mechanic already has many cards. For 10 seconds, a message shows its plate: "B 1234 XYZ sekarang Anda kerjakan." The message lies above the page, so no button moves when it comes or goes. It goes away earlier when the job is not in repair any more.
 - **The mechanic still has a job in repair.** The app shows the plate of that job and asks "Are you sure?". The mechanic can then take one more job. A job with status waiting for parts does not cause this question, because the mechanic is free.
-- **The mechanic continues a job that waited for parts, and has another job in repair.** The app shows the plate of the other job and asks "Are you sure?". The mechanic can then continue. If another person changes the job first, the question goes away. Only the mechanic gets this question, not the front desk. An "undo" of ready does not cause it.
+- **The mechanic continues a job that waited for parts, and has another job in repair.** The app shows the plates of both jobs and asks "Are you sure?": "B 1234 XYZ masih Anda kerjakan. Yakin mau melanjutkan D 1234 ABC juga?" The first plate is the job in repair. The mechanic can then continue. If another person changes the job first, the question goes away. Only the mechanic gets this question, not the front desk. An "undo" of ready does not cause it.
 - **No permitted job waits.** The app says so. It also says how many jobs wait for other mechanics.
 - **The mechanic taps two times.** After a change or a new question, the page ignores all taps for 1 second. Without this rule, the second tap can press what is now at the same place, for example a button of a different motorcycle.
-- **The answer is lost.** The app says that nothing is saved. While the page stays open, the next tap sends the same request again, also with the same answer to the question. So the mechanic does not get a second job. If the list shows the new job before the next tap, that tap is a new request.
+- **The answer is lost.** The app says that nothing is saved. While the page stays open, the next tap sends the same request again, also with the same answer to the question. So the mechanic does not get a second job. If the list shows the new job before the next tap, that tap is a new request. The page then moves to the new job and shows its plate, as after a normal answer.
 
 ### 5.4 Add a job
 
@@ -190,6 +191,7 @@ A job counts one time, on the last day on which it reached ready. If the front d
 - The staff member types the name. The page does not show a list of names, because all people on the internet can open it. The phone remembers the last name. The letters A to Z can be capital or small.
 - A sign-in stays valid for 30 days on that phone, counted from the sign-in. Then the page asks for the name and the PIN again.
 - A person can sign out with the button "Keluar". Thus two people can use one device one after the other.
+- If the connection fails, the page says "Anda belum masuk. Periksa koneksi internet, lalu coba lagi." or "Anda belum keluar. Periksa koneksi internet, lalu coba lagi."
 - After the sign-in, a mechanic sees "Pekerjaan saya" first. Each other person sees the queue.
 - Five wrong PINs in sequence lock the name for 15 minutes. The page shows the time of the next try. Phones that are already signed in continue to work. A sequence ends one day after its first wrong PIN.
 - The app gives the same answer for a wrong PIN and for an unknown name.
@@ -203,7 +205,7 @@ A job counts one time, on the last day on which it reached ready. If the front d
 - **Remove.** This stops the sign-in and removes the name from all lists of active staff. Old jobs and reports keep the name.
 - When a stopped or removed mechanic is the named mechanic of a waiting job, or the repair mechanic of a job that is not ready, the front desk sees a notice with these jobs. The front desk then gives each job to another mechanic or removes the name.
 - The last owner cannot be removed. For the last owner, "stop sign-in" is not available. They set a new PIN, which ends all other sign-ins.
-- **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours. The owner types it on the page `/#/setup`, together with a name and a new PIN. No other page has a link to this page. For an owner who has a PIN, the new PIN ends all sign-ins of that person. The code does not work for the name of a person who is not an owner. If the answer to the code is lost, the page says that the new PIN is possibly saved and gives a link to the sign-in page.
+- **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours. For a wrong code, the page says "Kode ini salah, sudah dipakai, atau sudah kedaluwarsa (lebih dari 24 jam)." The owner types it on the page `/#/setup`, together with a name and a new PIN. No other page has a link to this page. For an owner who has a PIN, the new PIN ends all sign-ins of that person. The code does not work for the name of a person who is not an owner. If the answer to the code is lost, the page says that the new PIN is possibly saved and gives a link to the sign-in page.
 
 ### 6.3 Customer link
 
@@ -267,7 +269,7 @@ Rules for all screens:
 
 **My work.** When the page opens, jobs in repair are first, then jobs that wait for parts, then ready jobs. While the page is open, no card moves, changes its height or goes away, also after an update or a change by another person. A new job comes at the end. A ready job has the button "Urungkan" until it is collected. A job that is collected or cancelled keeps its card, without buttons, until the page opens again.
 
-**Fast taps.** After a tap that changes data or opens a question, the page ignores all taps for 1 second. A fast second tap can thus not change the next job, undo the change or answer the question. The page does the same when it opens a job, and when an update changes the buttons of a job, because a different button can then be below the finger. It also does this when a person signs in or signs out.
+**Fast taps.** After a tap that changes data or opens a question, the page ignores all taps for 1 second. A fast second tap can thus not change the next job, undo the change or answer the question. The page does the same when it opens a job, and when an update changes the buttons of a job, because a different button can then be below the finger. The pause starts again when the page moves to a new card. It also does this when a person signs in or signs out.
 
 **TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. There is always space between a plate and its status, also for the widest plate. If all jobs do not fit, the page shows the next part after 10 seconds. Then it also shows the number of the part and of all parts, for example "1/2".
 

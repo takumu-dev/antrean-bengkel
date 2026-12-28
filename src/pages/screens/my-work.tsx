@@ -20,6 +20,8 @@ interface MyWorkProps {
   readonly mechanic: StaffName;
   /** The open jobs, and the closed jobs that the page knows. */
   readonly jobs: readonly WorkJob[];
+  /** The job that the mechanic just took. */
+  readonly takenJobId: number | undefined;
   /** The page saves a change. */
   readonly isSaving?: boolean;
   readonly onTakeNext: (acceptsOneMore: boolean) => JobToAskAbout | Promise<JobToAskAbout>;
@@ -34,7 +36,7 @@ type TakeState =
   { readonly step: "ready" | "taking" } | { readonly step: "asking"; readonly plate: string };
 
 export function MyWork(props: MyWorkProps): JSX.Element {
-  const { mechanic, jobs, isSaving = false, onTakeNext, onChangeStatus } = props;
+  const { mechanic, jobs, takenJobId, isSaving = false, onTakeNext, onChangeStatus } = props;
   const [state, setState] = useState<TakeState>({ step: "ready" });
   const cards = useCards(mechanic.id, jobs);
   const jobsForMe = jobsToTake(mechanic.id, jobs).length;
@@ -76,11 +78,17 @@ export function MyWork(props: MyWorkProps): JSX.Element {
 
       {cards.length === 0 && <p>{text.myWork.noJobs}</p>}
       {cards.map((job) => (
-        <article key={job.id} class={`card ${job.status}`} aria-label={formatPlate(job.plate)}>
+        <article
+          key={job.id}
+          ref={job.id === takenJobId ? showWholeCard : null}
+          class={`card ${job.status}`}
+          aria-label={formatPlate(job.plate)}
+        >
           <h2 class="plate">{formatPlate(job.plate)}</h2>
           <StatusWord status={job.status} />
           <span>{job.problem}</span>
           <StatusButtons
+            plate={job.plate}
             // A job that is not in the list any more is closed, and possibly its new state is unknown.
             changes={
               jobs.some(({ id }) => id === job.id)
@@ -105,6 +113,27 @@ export function MyWork(props: MyWorkProps): JSX.Element {
       )}
     </>
   );
+}
+
+type TakenMessageProps = Pick<MyWorkProps, "jobs" | "takenJobId">;
+
+/** Shows the plate of the job that the mechanic just took. */
+export function TakenMessage({ jobs, takenJobId }: TakenMessageProps): JSX.Element | null {
+  const job = jobs.find(({ id, status }) => id === takenJobId && status === "in_repair");
+  if (job === undefined) return null;
+  return (
+    <p class="message good" role="status">
+      {text.myWork.taken(formatPlate(job.plate))}
+    </p>
+  );
+}
+
+/** A new card comes at the end, and that is possibly below the end of the screen. */
+function showWholeCard(card: HTMLElement | null): void {
+  if (card === null) return;
+  card.scrollIntoView({ block: "nearest" });
+  // After a lost answer, the page moves without a tap.
+  ignoreTaps();
 }
 
 /** In the order of the cards when the page opens. The job that the mechanic does now is first. */
