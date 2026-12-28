@@ -251,7 +251,7 @@ async function findChangedJob(
   { requestNumber, change }: StatusChangeRequest,
 ): Promise<JobWithHistory | null> {
   const job = await findJobOfRequest(db, requestNumber, { status: statusAfter(change) });
-  return job === null || job.id !== jobId ? null : addHistory(db, job);
+  return job?.id === jobId ? addHistory(db, job) : null;
 }
 
 /** The history until this version of the job. A newer change can come between two reads. */

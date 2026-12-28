@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { QueueJob, TakeNextRequest } from "../shared/job.ts";
+import { isOpenState, type QueueJob, type StaffJob, type TakeNextRequest } from "../shared/job.ts";
 import type { StaffName } from "../shared/staff.ts";
 import { takeNextJob } from "./api.ts";
 import type { LiveQueue } from "./use-queue.ts";
@@ -63,6 +63,14 @@ export function useTakeNext(queue: LiveQueue): TakeNext {
   return { hasFailed: (mechanic) => failedTry?.mechanicId === mechanic.id, takeNext };
 }
 
-function idsOfOwnJobs(mechanicId: number, jobs: readonly QueueJob[]): readonly number[] {
-  return jobs.filter(({ repairMechanic }) => repairMechanic?.id === mechanicId).map(({ id }) => id);
+/**
+ * Only open jobs count. The page can get an old closed job at any time, and that must not look like
+ * the job of a lost answer.
+ */
+function idsOfOwnJobs(mechanicId: number, jobs: readonly StaffJob[]): readonly number[] {
+  return jobs
+    .filter(
+      ({ status, repairMechanic }) => isOpenState(status) && repairMechanic?.id === mechanicId,
+    )
+    .map(({ id }) => id);
 }

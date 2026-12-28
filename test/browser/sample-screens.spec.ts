@@ -189,11 +189,13 @@ test("a mechanic takes the oldest permitted job, and confirms a second one", asy
   await signInAs(page, "Mekanik");
   await expect(heading(page, "Pekerjaan saya")).toBeVisible();
   const myJobs = page.getByRole("article");
-  await expect(myJobs).toHaveCount(1);
+  await expect(myJobs).toContainText(["Menunggu suku cadang", "Siap diambil"]);
 
   await page.getByRole("button", { name: "Kerjakan motor berikutnya" }).click();
-  await expect(myJobs).toHaveCount(2);
-  await expect(page.getByRole("article", { name: "AG 5540 YV" })).toContainText("Dikerjakan");
+  // A new job comes at the end.
+  await expect(myJobs).toHaveCount(3);
+  await expect(myJobs.last()).toContainText("AG 5540 YV");
+  await expect(myJobs.last()).toContainText("Dikerjakan");
 
   await page.getByRole("button", { name: "Kerjakan motor berikutnya" }).click();
   await expect(page.getByRole("dialog")).toContainText("AG 5540 YV");
@@ -205,15 +207,50 @@ test("a mechanic takes the oldest permitted job, and confirms a second one", asy
     .getByRole("article", { name: "AG 5540 YV" })
     .getByRole("button", { name: "Selesai, siap diambil" })
     .click();
-  await expect(page.getByRole("article", { name: "AG 5540 YV" })).toBeHidden();
+  await expect(page.getByRole("article", { name: "AG 5540 YV" })).toContainText("Siap diambil");
 });
 
-test("the second of two fast taps does not change the next motorcycle", async ({ page }) => {
+test("a mechanic undoes a ready job, and the report does not count it any more", async ({
+  page,
+}) => {
+  await signInAs(page, "Mekanik");
+  const ready = page.getByRole("article", { name: "B 3817 KTR" });
+  await ready.getByRole("button", { name: "Urungkan" }).click();
+  await expect(ready).toContainText("Dikerjakan");
+
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await job(page, "B 3817 KTR").click();
+  await expect(page.getByText("Siap diambil diurungkan")).toBeVisible();
+  await page.getByRole("link", { name: "Ganti peran" }).click();
+  await page.getByRole("link", { name: "Pemilik" }).click();
+  await page.getByRole("button", { name: "Masuk" }).click();
+  await page.getByRole("link", { name: "Laporan" }).click();
+  await expect(page.getByRole("definition").first()).toHaveText("3 motor");
+});
+
+test("a mechanic confirms that they continue a job while another job is in repair", async ({
+  page,
+}) => {
+  await signInAs(page, "Mekanik");
+  const paused = page.getByRole("article", { name: "N 2718 EKA" });
+  await paused.getByRole("button", { name: "Lanjut kerjakan" }).click();
+  await expect(paused).toContainText("Dikerjakan");
+  await paused.getByRole("button", { name: "Tunggu suku cadang" }).click();
+  await expect(paused).toContainText("Menunggu suku cadang");
+  await page.getByRole("button", { name: "Kerjakan motor berikutnya" }).click();
+  await paused.getByRole("button", { name: "Lanjut kerjakan" }).click();
+
+  const question = page.getByRole("dialog");
+  await expect(question).toContainText("AG 5540 YV masih Anda kerjakan. Yakin mau melanjutkan");
+  await question.getByRole("button", { name: "Ya, lanjutkan" }).click();
+  await expect(paused).toContainText("Dikerjakan");
+});
+
+test("the second of two fast taps does not undo the change", async ({ page }) => {
   await page.clock.install();
   await signInAs(page, "Mekanik");
   await page.getByRole("button", { name: "Kerjakan motor berikutnya" }).click();
   const taken = page.getByRole("article", { name: "AG 5540 YV" });
-  const next = page.getByRole("article", { name: "N 2718 EKA" });
   await expect(taken).toBeVisible();
   const button = taken.getByRole("button", { name: "Selesai, siap diambil" });
   // This waits until the pause of the first tap is over.
@@ -226,15 +263,15 @@ test("the second of two fast taps does not change the next motorcycle", async ({
   }
 
   await tapSamePlace();
-  await expect(taken).toBeHidden();
+  await expect(taken).toContainText("Siap diambil");
   await page.clock.runFor(900);
   await tapSamePlace();
   await page.clock.runFor(100);
-  await expect(next).toContainText("Menunggu suku cadang");
+  await expect(taken).toContainText("Siap diambil");
 
-  // Without the pause, this place changes the next motorcycle.
+  // Without the pause, this place undoes the change.
   await tapSamePlace();
-  await expect(next).toContainText("Dikerjakan");
+  await expect(taken).toContainText("Dikerjakan");
 });
 
 test("a mechanic sees when no permitted job waits, and how many wait for others", async ({
@@ -404,10 +441,10 @@ test("the screens send no change to the server, and a reload brings the sample d
   page.on("request", (request) => methods.add(request.method()));
   await signInAs(page, "Mekanik");
   await page.getByRole("button", { name: "Kerjakan motor berikutnya" }).click();
-  await expect(page.getByRole("article")).toHaveCount(2);
+  await expect(page.getByRole("article")).toHaveCount(3);
 
   await page.reload();
-  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(page.getByRole("article")).toHaveCount(2);
   expect([...methods]).toEqual(["GET"]);
 });
 

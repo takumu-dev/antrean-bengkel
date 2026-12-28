@@ -75,7 +75,7 @@ async function readChanges(jobId: number): Promise<readonly unknown[]> {
   return results.map((row) => row["change"]);
 }
 
-async function readTimes(jobId: number): Promise<unknown> {
+async function readTimes(jobId: number): Promise<object | null> {
   return env.DB.prepare("SELECT ready_time, closing_time FROM job WHERE id = ?")
     .bind(jobId)
     .first();
@@ -347,10 +347,8 @@ test("of an undo and a collection at the same time, only one happens", async () 
   const changes = await readChanges(1);
   expect(changes).toHaveLength(4);
   const isUndone = changes[3] === "ready_undone";
-  expect(await readTimes(1)).toEqual({
-    ready_time: isUndone ? null : expect.any(String),
-    closing_time: isUndone ? null : expect.any(String),
-  });
+  const times = Object.values((await readTimes(1)) ?? {});
+  expect(times.map((time) => time === null)).toEqual([isUndone, isUndone]);
 });
 
 test("the same request many times at the same moment changes the job one time", async () => {

@@ -12,6 +12,10 @@ export function isOpenState(value: unknown): value is OpenState {
   return openStates.some((state) => state === value);
 }
 
+export function isJobState(value: unknown): value is JobState {
+  return isOpenState(value) || value === "collected" || value === "cancelled";
+}
+
 /**
  * What a button does to the status. "Take next" has its own request. "ready_undone" makes a job in
  * repair of a ready job, so its name in the history is different.
@@ -32,6 +36,10 @@ export function isStatusChange(value: unknown): value is StatusChange {
 
 /** What the history of a job can show: a new state, or a different change. */
 export type HistoryChange = JobState | StatusChange | "added" | "corrected";
+
+export function isHistoryChange(value: unknown): value is HistoryChange {
+  return isJobState(value) || isStatusChange(value) || value === "added" || value === "corrected";
+}
 
 /** A job, as the server gives it to the pages of the staff. */
 export interface StaffJob {

@@ -1,4 +1,4 @@
-import type { JobState } from "../shared/job.ts";
+import type { JobState, StatusChange } from "../shared/job.ts";
 import type { StaffRole } from "../shared/staff.ts";
 
 /** All Indonesian text of the pages. */
@@ -20,6 +20,7 @@ export const text = {
   back: "Kembali",
   no: "Batal",
   save: "Simpan",
+  saving: "Menyimpan…",
   required: "Wajib diisi",
   plate: "Nomor plat",
   customerName: "Nama pelanggan",
@@ -60,7 +61,6 @@ export const text = {
     takeOneMore: (plate: string) =>
       `${plate} masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?`,
     yes: "Ya, kerjakan",
-    saving: "Menyimpan…",
     notSaved: "Belum tersimpan. Periksa koneksi internet, lalu coba lagi.",
   },
 
@@ -68,7 +68,6 @@ export const text = {
     addTitle: "Tambah motor",
     correctTitle: "Perbaiki data",
     add: "Tambah motor",
-    saving: "Menyimpan…",
     notSaved: "Motor belum tersimpan. Periksa koneksi internet, lalu coba lagi.",
     plateHint: "Contoh: B 1234 XYZ",
     plateLength: "Nomor plat berisi 2 sampai 12 huruf dan angka",
@@ -87,12 +86,20 @@ export const text = {
 
   job: {
     title: "Detail motor",
-    moveTo: {
+    loading: "Memuat data motor…",
+    change: {
       in_repair: "Lanjut kerjakan",
       waiting_for_parts: "Tunggu suku cadang",
       ready: "Selesai, siap diambil",
+      ready_undone: "Urungkan",
       collected: "Sudah diambil pelanggan",
-    },
+    } satisfies Record<StatusChange, string>,
+    continueToo: (plate: string) =>
+      `${plate} masih Anda kerjakan. Yakin mau melanjutkan motor ini juga?`,
+    yesContinue: "Ya, lanjutkan",
+    notSaved: (plate: string) =>
+      `Status ${plate} belum tersimpan. Periksa koneksi internet, lalu coba lagi.`,
+    alreadyCollected: "Motor ini sudah diambil pelanggan.",
     backToReady: "Kembalikan ke Siap diambil",
     nameDeleted: "Nama sudah dihapus",
     namedMechanic: "Mekanik yang diminta",
@@ -108,6 +115,7 @@ export const text = {
     history: "Riwayat",
     added: "Motor ditambahkan",
     corrected: "Data diperbaiki",
+    readyUndone: "Siap diambil diurungkan",
   },
 
   qr: {

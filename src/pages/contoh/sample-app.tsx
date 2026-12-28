@@ -1,13 +1,15 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import { isOpenState } from "../../shared/job.ts";
+import { isOpenState, type StatusChange } from "../../shared/job.ts";
 import { jobInRepairOf } from "../../shared/queue-rules.ts";
 import type { StaffRole } from "../../shared/staff.ts";
+import { permittedChanges } from "../../shared/status-rules.ts";
 import { Customer } from "../screens/customer.tsx";
 import { JobDetail } from "../screens/job-detail.tsx";
 import { AddJob, CorrectJob } from "../screens/job-form.tsx";
 import { MyWork } from "../screens/my-work.tsx";
 import { Navigation } from "../screens/navigation.tsx";
+import type { JobToAskAbout } from "../screens/job.ts";
 import { BackButton } from "../screens/parts.tsx";
 import { QrCodeScreen } from "../screens/qr-code.tsx";
 import { Queue } from "../screens/queue.tsx";
@@ -35,6 +37,7 @@ import {
   changeStatus,
   correctJob,
   firstSampleShop,
+  makeChange,
   newTvCode,
   nextJobId,
   reportOf,
@@ -157,6 +160,15 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
   function jobAddress(jobId: number): string {
     return addressOf("job", jobId);
   }
+  function change(jobId: number, newChange: StatusChange, acceptsOneMore: boolean): JobToAskAbout {
+    const repairMechanic = shop.jobs.find(({ id }) => id === jobId)?.repairMechanic;
+    if (newChange === "in_repair" && repairMechanic?.id === person.id && !acceptsOneMore) {
+      const jobInRepair = jobInRepairOf(person.id, shop.jobs);
+      if (jobInRepair !== undefined) return jobInRepair;
+    }
+    changeShop((old) => makeChange(old, jobId, newChange, person.name));
+    return undefined;
+  }
   // An address with an unknown number, for example after a reload, shows the queue.
   const queue = (
     <Queue
@@ -190,9 +202,7 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
             changeShop((old) => takeNext(old, person));
             return undefined;
           }}
-          onChangeStatus={(jobId, status) => {
-            changeShop((old) => changeStatus(old, jobId, status, person.name));
-          }}
+          onChangeStatus={change}
         />
       );
     case "add":
@@ -219,14 +229,24 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
         <JobDetail
           job={job}
           jobs={shop.jobs}
-          now={sampleNow}
-          isFrontDesk={isFrontDesk}
-          canChangeStatus={isFrontDesk || job.repairMechanic?.id === person.id}
-          correctAddress={addressOf("correct", job.id)}
-          qrCodeAddress={addressOf("qr", job.id)}
-          onChangeStatus={(status) => {
-            changeShop((old) => changeStatus(old, job.id, status, person.name));
-          }}
+          changes={permittedChanges(job, { id: person.id, isFrontDesk })}
+          onChangeStatus={(newChange, acceptsOneMore) => change(job.id, newChange, acceptsOneMore)}
+          frontDesk={
+            isFrontDesk
+              ? {
+                  closingTime: job.closingTime,
+                  now: sampleNow,
+                  correctAddress: addressOf("correct", job.id),
+                  qrCodeAddress: addressOf("qr", job.id),
+                  onCancel: () => {
+                    changeShop((old) => changeStatus(old, job.id, "cancelled", person.name));
+                  },
+                  onUndoCollection: () => {
+                    changeShop((old) => changeStatus(old, job.id, "ready", person.name));
+                  },
+                }
+              : undefined
+          }
         />
       );
     case "correct":

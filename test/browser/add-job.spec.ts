@@ -5,7 +5,7 @@ import { tap } from "./tap.ts";
 const waitingGroup = /^Menunggu \(\d+\)$/;
 
 function waitingCards(page: Page) {
-  return page.getByRole("region", { name: waitingGroup }).getByRole("article");
+  return page.getByRole("region", { name: waitingGroup }).getByRole("link");
 }
 
 function card(page: Page, plate: string) {

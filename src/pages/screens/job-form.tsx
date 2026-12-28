@@ -60,7 +60,7 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
       <JobForm
         job={null}
         mechanics={mechanics}
-        submitText={state.step === "saving" ? text.jobForm.saving : text.jobForm.add}
+        submitText={state.step === "saving" ? text.saving : text.jobForm.add}
         isSaving={state.step === "saving"}
         onSubmit={(input) => void add(input, false)}
       />
