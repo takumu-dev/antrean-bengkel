@@ -18,7 +18,7 @@ import { formatPlate } from "../../src/shared/plate.ts";
 import { readJob, readJobs } from "../../src/pages/api.ts";
 import { findProblems } from "./find-problems.ts";
 import { newPhone, signIn, test, type Name } from "./phone.ts";
-import { tap } from "./tap.ts";
+import { stopTime, tap } from "./tap.ts";
 
 const agus = { id: 3, name: "Agus" };
 const joko = { id: 4, name: "Joko" };
@@ -983,7 +983,7 @@ test("the pause of 1 second ends, and then the next tap works", async ({ page, p
   const button = statusButton(card(page, job), "ready");
   await button.click({ trial: true });
   await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await stopTime(page);
 
   await tap(button);
   const undo = statusButton(card(page, job), "ready_undone");

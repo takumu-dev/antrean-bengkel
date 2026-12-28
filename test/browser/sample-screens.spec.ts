@@ -2,6 +2,7 @@ import { gzipSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { findProblems } from "./find-problems.ts";
 import { signIn } from "./phone.ts";
+import { stopTime } from "./tap.ts";
 
 const note = "Data contoh. Tidak ada yang disimpan.";
 
@@ -264,7 +265,7 @@ test("the second of two fast taps does not undo the change", async ({ page }) =>
   await button.click({ trial: true });
   const box = await button.boundingBox();
   if (box === null) throw new Error("The button is not on the screen");
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await stopTime(page);
   async function tapSamePlace(): Promise<void> {
     if (box !== null) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   }

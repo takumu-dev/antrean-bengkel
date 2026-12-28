@@ -11,7 +11,7 @@ import { jobsToTake, numberInFront } from "../../src/shared/queue-rules.ts";
 import { readJobs } from "../../src/pages/api.ts";
 import { findProblems } from "./find-problems.ts";
 import { samplePin, signIn, test, type Name } from "./phone.ts";
-import { tap } from "./tap.ts";
+import { stopTime, tap } from "./tap.ts";
 
 const agus = { id: 3, name: "Agus" };
 const joko = { id: 4, name: "Joko" };
@@ -133,7 +133,7 @@ test("two fast taps take one job, and the second tap does not answer the questio
   const yes = question.getByRole("button", { name: "Ya, kerjakan" });
   // Only this test moves the time of the page, so that a slow computer changes nothing.
   await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await stopTime(page);
 
   await tap(takeButton(page));
   await tap(page.getByRole("button", { name: /Menyimpan|Kerjakan motor berikutnya/ }));
@@ -178,7 +178,7 @@ test("the page ignores the second tap also after the question is closed", async 
   const no = question.getByRole("button", { name: "Batal" });
   await no.click({ trial: true });
   // The page moves its time only when the test says so, so that a slow computer changes nothing.
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await stopTime(page);
   await no.click();
   await expect(page.locator("dialog")).toHaveCount(0);
 
@@ -536,11 +536,6 @@ for (const [width, height] of [
   });
 }
 
-/** Stops the time of the page, so that a slow computer changes nothing. */
-async function stopTime(page: Page): Promise<void> {
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
-}
-
 test("a fast second tap after the page moves to the new job changes nothing", async ({ page }) => {
   await page.clock.install();
   const { changes } = await openMyWorkWithThreeJobs(page);
@@ -573,6 +568,10 @@ test("nothing moves when the message about the new job goes away", async ({ page
     page
       .getByRole("button")
       .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+  // At the end of the page, a message that takes space moves the buttons.
+  await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
   const places = await readPlaces();
 
   await page.clock.runFor(10_000);

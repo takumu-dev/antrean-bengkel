@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { findProblems } from "./find-problems.ts";
 import { signIn, test } from "./phone.ts";
-import { tap } from "./tap.ts";
+import { stopTime, tap } from "./tap.ts";
 
 const waitingGroup = /^Menunggu \(\d+\)$/;
 
@@ -112,7 +112,7 @@ test("the second of two fast taps does not answer the question or open the form 
   await fillForm(page, "F 9292 AA");
   // Only this test moves the time of the page, so that a slow computer changes nothing.
   await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await stopTime(page);
   await formButton(page).click();
   await expect(card(page, "F 9292 AA")).toBeVisible();
   const addLink = page.getByRole("link", { name: "Tambah motor" });

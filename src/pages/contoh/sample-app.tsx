@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isOpenState, type StatusChange } from "../../shared/job.ts";
-import { jobInRepairOf, jobsToTake } from "../../shared/queue-rules.ts";
+import { jobInRepairOf } from "../../shared/queue-rules.ts";
 import type { StaffRole } from "../../shared/staff.ts";
 import { needsQuestion, permittedChanges } from "../../shared/status-rules.ts";
 import { Customer } from "../screens/customer.tsx";
@@ -41,6 +41,7 @@ import {
   makeChange,
   newTvCode,
   nextJobId,
+  nextJobOf,
   reportOf,
   takeNext,
   type SampleShop,
@@ -227,7 +228,7 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
             const jobInRepair = jobInRepairOf(person.id, shop.jobs);
             if (jobInRepair !== undefined && !acceptsOneMore) return jobInRepair;
             changeShop((old) => takeNext(old, person));
-            onTaken(jobsToTake(person.id, shop.jobs)[0]?.id);
+            onTaken(nextJobOf(shop, person)?.id);
             return undefined;
           }}
           onChangeStatus={change}
