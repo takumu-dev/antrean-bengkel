@@ -7,7 +7,7 @@ import { needsQuestion, permittedChanges } from "../../shared/status-rules.ts";
 import { Customer } from "../screens/customer.tsx";
 import { JobDetail } from "../screens/job-detail.tsx";
 import { AddJob, CorrectJob } from "../screens/job-form.tsx";
-import { MyWork } from "../screens/my-work.tsx";
+import { MyWork, TakenMessage } from "../screens/my-work.tsx";
 import { Navigation } from "../screens/navigation.tsx";
 import type { JobToAskAbout } from "../screens/job.ts";
 import { BackButton } from "../screens/parts.tsx";
@@ -21,6 +21,7 @@ import { AddStaff, StaffDetail, StaffList } from "../screens/staff.tsx";
 import { Tv } from "../screens/tv.tsx";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
+import { useShortTime } from "../use-short-time.ts";
 import {
   customerAddress,
   staffAddress,
@@ -40,6 +41,7 @@ import {
   makeChange,
   newTvCode,
   nextJobId,
+  nextJobOf,
   reportOf,
   takeNext,
   type SampleShop,
@@ -69,9 +71,11 @@ type ChangeShop = (change: (shop: SampleShop) => SampleShop) => void;
 export function SampleApp(): JSX.Element {
   const [shop, setShop] = useState(firstSampleShop);
   const address = useAddress();
+  const isMyWork = "screen" in address && address.screen === "my-work";
+  const [takenJobId, setTakenJobId] = useShortTime<number>(isMyWork);
 
   return (
-    <div class={address.role === "tv" ? "page dark" : "page"}>
+    <div class={address.role === "tv" ? "page dark" : isMyWork ? "page fixed-cards" : "page"}>
       <div class="top-row sample">
         <span>{text.sample.note}</span>
         {address.role !== "start" && <a href={startAddress}>{text.sample.changeRole}</a>}
@@ -87,10 +91,21 @@ export function SampleApp(): JSX.Element {
             setShop(change);
             ignoreTaps();
           }}
+          takenJobId={takenJobId}
+          onTaken={setTakenJobId}
         />
       </main>
       {"screen" in address && address.screen !== "sign-in" && (
         <div class="page-end">
+          {isMyWork && (
+            <div class="messages">
+              <TakenMessage
+                mechanic={samplePerson.mechanic}
+                jobs={shop.jobs}
+                takenJobId={takenJobId}
+              />
+            </div>
+          )}
           <Navigation
             screens={navigation[address.role]}
             current={address.screen}
@@ -102,13 +117,20 @@ export function SampleApp(): JSX.Element {
   );
 }
 
-interface ScreenProps {
-  readonly address: Address;
+interface ShopProps {
   readonly shop: SampleShop;
   readonly changeShop: ChangeShop;
+  /** The job that the sample mechanic just took. */
+  readonly takenJobId: number | undefined;
+  readonly onTaken: (jobId: number | undefined) => void;
 }
 
-function Screen({ address, shop, changeShop }: ScreenProps): JSX.Element {
+interface ScreenProps extends ShopProps {
+  readonly address: Address;
+}
+
+function Screen({ address, ...props }: ScreenProps): JSX.Element {
+  const { shop } = props;
   switch (address.role) {
     case "start":
       return <Start />;
@@ -129,22 +151,20 @@ function Screen({ address, shop, changeShop }: ScreenProps): JSX.Element {
           role={address.role}
           screen={address.screen}
           value={address.value}
-          shop={shop}
-          changeShop={changeShop}
+          {...props}
         />
       );
   }
 }
 
-interface StaffAreaProps {
+interface StaffAreaProps extends ShopProps {
   readonly role: StaffRole;
   readonly screen: StaffScreen;
   readonly value: string;
-  readonly shop: SampleShop;
-  readonly changeShop: ChangeShop;
 }
 
-function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): JSX.Element {
+function StaffArea(props: StaffAreaProps): JSX.Element {
+  const { role, screen, value, shop, changeShop, takenJobId, onTaken } = props;
   const [day, setDay] = useState(today);
   const person = samplePerson[role];
   const isFrontDesk = role !== "mechanic";
@@ -203,10 +223,12 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
         <MyWork
           mechanic={person}
           jobs={shop.jobs}
+          takenJobId={takenJobId}
           onTakeNext={(acceptsOneMore) => {
             const jobInRepair = jobInRepairOf(person.id, shop.jobs);
             if (jobInRepair !== undefined && !acceptsOneMore) return jobInRepair;
             changeShop((old) => takeNext(old, person));
+            onTaken(nextJobOf(shop, person)?.id);
             return undefined;
           }}
           onChangeStatus={change}

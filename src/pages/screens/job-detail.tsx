@@ -59,7 +59,12 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         <StatusWord status={job.status} />
       </p>
       {inFront !== null && <p>{text.inFront(inFront)}</p>}
-      <StatusButtons changes={changes} isDisabled={isSaving} onChange={onChangeStatus} />
+      <StatusButtons
+        plate={job.plate}
+        changes={changes}
+        isDisabled={isSaving}
+        onChange={onChangeStatus}
+      />
 
       <dl class="data">
         <dt>{text.customerName}</dt>

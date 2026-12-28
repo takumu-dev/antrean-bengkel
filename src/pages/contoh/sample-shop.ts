@@ -42,8 +42,12 @@ export function nextJobId(shop: SampleShop): number {
   return Math.max(...shop.jobs.map((job) => job.id)) + 1;
 }
 
+export function nextJobOf(shop: SampleShop, mechanic: StaffName): Job | undefined {
+  return jobsToTake(mechanic.id, shop.jobs)[0];
+}
+
 export function takeNext(shop: SampleShop, mechanic: StaffName): SampleShop {
-  const next = jobsToTake(mechanic.id, shop.jobs)[0];
+  const next = nextJobOf(shop, mechanic);
   if (next === undefined) return shop;
   return changeJob(shop, next.id, (job) => ({
     ...setStatus(job, "in_repair", mechanic.name),

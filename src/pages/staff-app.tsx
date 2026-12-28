@@ -8,7 +8,7 @@ import { saveNewJob, setUpOwner, signIn, signOut, type SignInResult } from "./ap
 import { ignoreTaps } from "./ignore-taps.ts";
 import { JobDetail } from "./screens/job-detail.tsx";
 import { AddJob } from "./screens/job-form.tsx";
-import { MyWork } from "./screens/my-work.tsx";
+import { MyWork, TakenMessage } from "./screens/my-work.tsx";
 import { Navigation } from "./screens/navigation.tsx";
 import { BackButton, rolesOf } from "./screens/parts.tsx";
 import { Queue } from "./screens/queue.tsx";
@@ -22,6 +22,7 @@ import { useHash } from "./use-hash.ts";
 import { useJob } from "./use-job.ts";
 import { useQueue, type LiveQueue } from "./use-queue.ts";
 import { useSession } from "./use-session.ts";
+import { useShortTime } from "./use-short-time.ts";
 import { useTakeNext, type TakeNext } from "./use-take-next.ts";
 
 const queueAddress = "#/";
@@ -31,7 +32,6 @@ const jobAddressStart = "#/job/";
 /** The operator gives this address, together with a setup code. No page has a link to it. */
 const setupAddress = "#/setup";
 const mechanicScreens = { "my-work": myWorkAddress, queue: queueAddress } as const;
-const savedMessageMs = 10_000;
 const lastNameKey = "lastName";
 
 function jobAddress(jobId: number): string {
@@ -136,9 +136,8 @@ interface SignedInAppProps {
 function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   const hash = useHash();
   const queue = useQueue();
-  const take = useTakeNext(person, queue);
   const change = useChangeStatus(person, queue);
-  const [savedPlate, setSavedPlate] = useState<string>();
+  const [savedPlate, setSavedPlate] = useShortTime<string>();
   /** The screen that waits for the answer to a change. */
   const [savingAddress, setSavingAddress] = useState<string>();
   const [signOutState, setSignOutState] = useState<"none" | "waiting" | "failed">("none");
@@ -147,22 +146,13 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   const canAdd = isFrontDesk(person);
   const canTake = canTakeJobs(person);
   const isMyWork = canTake && address === myWorkAddress;
+  const take = useTakeNext(person, queue, isMyWork);
   const jobId = readJobId(address);
   const messages = [
     isSaving ? undefined : change.message,
     isMyWork && !isSaving && take.hasFailed ? text.notSaved : undefined,
     signOutState === "failed" ? text.signIn.notSignedOut : undefined,
   ].filter((message) => message !== undefined);
-
-  useEffect(() => {
-    if (savedPlate === undefined) return undefined;
-    const timer = window.setTimeout(() => {
-      setSavedPlate(undefined);
-    }, savedMessageMs);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [savedPlate]);
 
   // The "back" button of the phone must not hide the answer: the change is possibly not saved.
   useEffect(() => {
@@ -242,6 +232,13 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
       </main>
       <div class="page-end">
         <div class="messages">
+          {isMyWork && (
+            <TakenMessage
+              mechanic={person}
+              jobs={queue.data?.jobs ?? []}
+              takenJobId={take.takenJobId}
+            />
+          )}
           {messages.map((message) => (
             <p key={message} class="message" role="alert">
               {message}
@@ -316,6 +313,7 @@ function MyWorkScreen(props: MyWorkScreenProps): JSX.Element {
     <MyWork
       mechanic={person}
       jobs={jobs}
+      takenJobId={take.takenJobId}
       isSaving={isSaving}
       onTakeNext={async (acceptsOneMore) => {
         onSaving(true);
