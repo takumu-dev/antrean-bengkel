@@ -214,7 +214,9 @@ test("a list on the screen goes away at the next update after the end of the sig
 
 test("a tab with the person before cannot make a change for the new person", async ({ page }) => {
   await signIn(page, "Dewi");
+  const firstList = page.waitForResponse("/api/jobs");
   await page.goto("/#/add");
+  await firstList;
   await page.getByLabel("Nomor plat").fill("G 1111 AA");
   await page.getByLabel("Nama pelanggan").fill("Bu Tuti");
   await page.getByLabel("Keluhan").fill("Ganti oli");
@@ -235,6 +237,8 @@ test("the sign-out button of a tab with the person before does not sign out the 
   await signIn(page, "Dewi");
   await page.goto("/");
   await expect(page.getByText("Dewi · Meja depan")).toBeVisible();
+  // The server refuses a request that is on its way during the new sign-in, and the page then knows it.
+  await expect(page.getByRole("region", { name: /^Menunggu \(/ })).toBeVisible();
   // Another tab of the same browser.
   await signIn(page, "Rian");
 

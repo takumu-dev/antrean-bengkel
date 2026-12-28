@@ -103,6 +103,8 @@ test("a page that never got the queue says that the connection is lost", async (
   await page.route("/api/jobs", (route) => route.abort());
   await page.clock.install();
   await page.goto("/");
+  // Before the answer about the sign-in, the page shows the same text.
+  await expect(page.getByRole("button", { name: "Keluar" })).toBeVisible();
   await expect(page.getByText("Memuat antrean")).toBeVisible();
 
   await page.clock.runFor(10_000);
