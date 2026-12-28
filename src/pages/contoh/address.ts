@@ -1,5 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
-import { staffRoles, type StaffRole } from "../screens/staff-member.ts";
+import { staffRoles, type StaffRole } from "../../shared/staff.ts";
+import { useHash } from "../use-hash.ts";
 
 const staffScreens = {
   "sign-in": staffRoles,
@@ -65,17 +65,5 @@ function isKey<T extends object>(object: T, key: PropertyKey): key is keyof T {
 }
 
 export function useAddress(): Address {
-  const [hash, setHash] = useState(window.location.hash);
-  useEffect(() => {
-    function follow(): void {
-      setHash(window.location.hash);
-      // A new screen starts at its top.
-      window.scrollTo(0, 0);
-    }
-    window.addEventListener("hashchange", follow);
-    return () => {
-      window.removeEventListener("hashchange", follow);
-    };
-  }, []);
-  return readAddress(hash);
+  return readAddress(useHash());
 }

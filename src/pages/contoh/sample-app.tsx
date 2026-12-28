@@ -1,10 +1,12 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
+import { isOpenState } from "../../shared/job.ts";
+import type { StaffRole } from "../../shared/staff.ts";
 import { Customer } from "../screens/customer.tsx";
-import { isOpenState } from "../screens/job.ts";
 import { JobDetail } from "../screens/job-detail.tsx";
 import { AddJob, CorrectJob } from "../screens/job-form.tsx";
 import { MyWork } from "../screens/my-work.tsx";
+import { BackButton } from "../screens/parts.tsx";
 import { QrCodeScreen } from "../screens/qr-code.tsx";
 import { Queue } from "../screens/queue.tsx";
 import { Report } from "../screens/report.tsx";
@@ -12,7 +14,6 @@ import { Search } from "../screens/search.tsx";
 import { addDays, dayOf } from "../screens/shop-time.ts";
 import { SignIn } from "../screens/sign-in.tsx";
 import { AddStaff, StaffDetail, StaffList } from "../screens/staff.tsx";
-import type { StaffRole } from "../screens/staff-member.ts";
 import { Tv } from "../screens/tv.tsx";
 import { text } from "../text.ts";
 import {
@@ -71,7 +72,7 @@ export function SampleApp(): JSX.Element {
       </div>
       <main>
         {"screen" in address && screensWithBack.includes(address.screen) && (
-          <BackButton role={address.role} />
+          <BackButton firstAddress={staffAddress(address.role, navigation[address.role][0])} />
         )}
         <Screen address={address} shop={shop} changeShop={setShop} />
       </main>
@@ -79,22 +80,6 @@ export function SampleApp(): JSX.Element {
         <Navigation role={address.role} screen={address.screen} />
       )}
     </div>
-  );
-}
-
-function BackButton({ role }: { readonly role: StaffRole }): JSX.Element {
-  return (
-    <button
-      type="button"
-      class="second back"
-      onClick={() => {
-        // A person can open an address directly. Then no earlier screen exists.
-        if (window.history.length > 1) window.history.back();
-        else window.location.hash = staffAddress(role, navigation[role][0]);
-      }}
-    >
-      {text.back}
-    </button>
   );
 }
 
@@ -216,11 +201,17 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
       return (
         <AddJob
           mechanics={mechanics}
-          openJobs={shop.jobs.filter(({ status }) => isOpenState(status))}
-          onAdd={(input) => {
+          onAdd={(input, acceptsSecondJob) => {
+            const openJob = shop.jobs.find(
+              ({ plate, status }) => plate === input.plate && isOpenState(status),
+            );
+            if (openJob !== undefined && !acceptsSecondJob) {
+              return { outcome: "plate_has_open_job", job: openJob };
+            }
             changeShop((old) => addJob(old, input, person));
             // "Back" must not open the form again.
             window.location.replace(addressOf("qr", nextJobId(shop)));
+            return { outcome: "saved" };
           }}
         />
       );

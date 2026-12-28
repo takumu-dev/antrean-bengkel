@@ -1,11 +1,5 @@
-import {
-  isOpenState,
-  jobsToTake,
-  type Job,
-  type JobEvent,
-  type JobInput,
-  type JobState,
-} from "../screens/job.ts";
+import { isOpenState, type JobState } from "../../shared/job.ts";
+import { jobsToTake, type Job, type JobEvent, type JobInput } from "../screens/job.ts";
 import type { Correction } from "../screens/job-form.tsx";
 import type { DayReport } from "../screens/report.tsx";
 import { dayOf } from "../screens/shop-time.ts";

@@ -1,0 +1,3 @@
+INSERT INTO staff (id, name, roles) VALUES (1, 'Wulan', '["owner"]'), (2, 'Dewi', '["front_desk"]'), (3, 'Agus', '["mechanic"]'), (4, 'Joko', '["mechanic"]'), (5, 'Rian', '["mechanic","front_desk"]') ON CONFLICT (id) DO NOTHING;
+INSERT INTO job (id, plate, customer_name, problem, status, created_time) VALUES (1, 'B1234XYZ', 'Pak Yanto', 'Servis rutin', 'waiting', '2026-12-16T05:10:00.000Z'), (2, 'AE3365JM', 'Mbak Putri', 'Rantai kendur', 'waiting', '2026-12-16T05:55:00.000Z') ON CONFLICT (id) DO NOTHING;
+INSERT INTO job_event (id, job_id, staff_id, time, change, request_number) VALUES (1, 1, 2, '2026-12-16T05:10:00.000Z', 'added', 'sample-1'), (2, 2, 2, '2026-12-16T05:55:00.000Z', 'added', 'sample-2') ON CONFLICT (id) DO NOTHING;

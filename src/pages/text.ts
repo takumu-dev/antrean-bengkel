@@ -1,9 +1,8 @@
-import type { JobState } from "./screens/job.ts";
-import type { StaffRole } from "./screens/staff-member.ts";
+import type { JobState } from "../shared/job.ts";
+import type { StaffRole } from "../shared/staff.ts";
 
 /** All Indonesian text of the pages. */
 export const text = {
-  title: "Antrean",
   status: {
     waiting: "Menunggu",
     in_repair: "Dikerjakan",
@@ -12,12 +11,11 @@ export const text = {
     collected: "Sudah diambil",
     cancelled: "Dibatalkan",
   } satisfies Record<JobState, string>,
-  changeTo: {
-    waiting: "Kembalikan ke antrean",
-    in_repair: "Mulai kerjakan",
-  },
-  notSaved: "Perubahan tidak tersimpan. Coba lagi.",
   seeSampleScreens: "Lihat contoh semua layar",
+  /** The choice of a sample staff member, until the app has a sign-in. */
+  tryAs: "Coba sebagai",
+  connectionLost: (lastUpdate: string) => `Koneksi terputus. Data terakhir: ${lastUpdate}.`,
+  connectionLostBeforeData: "Koneksi terputus. Antrean belum bisa dimuat.",
 
   back: "Kembali",
   no: "Batal",
@@ -46,6 +44,8 @@ export const text = {
     title: "Antrean",
     group: (status: string, count: number) => `${status} (${count.toString()})`,
     add: "Tambah motor",
+    loading: "Memuat antrean…",
+    saved: (plate: string) => `${plate} sudah tersimpan.`,
     onlyFor: (mechanic: string) => `Untuk ${mechanic}`,
     repairedBy: (mechanic: string) => `Mekanik: ${mechanic}`,
   },
@@ -66,6 +66,8 @@ export const text = {
     addTitle: "Tambah motor",
     correctTitle: "Perbaiki data",
     add: "Tambah motor",
+    saving: "Menyimpan…",
+    notSaved: "Motor belum tersimpan. Periksa koneksi internet, lalu coba lagi.",
     plateHint: "Contoh: B 1234 XYZ",
     plateLength: "Nomor plat berisi 2 sampai 12 huruf dan angka",
     plateIsUnusual:

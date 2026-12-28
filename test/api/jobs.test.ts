@@ -1,125 +1,312 @@
 import { applyD1Migrations, reset } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import addSampleJobs from "../../sample-data/jobs.sql?raw";
+import addSampleData from "../../sample-data/shop.sql?raw";
+
+// These numbers are in the sample data.
+const owner = 1;
+const frontDesk = 2;
+const mechanic = 3;
+const mechanicAtFrontDesk = 5;
+
+const newJob = { plate: "D1234ABC", customerName: "Bu Tuti", problem: "Ganti oli" };
+
+function readList(address: string): Promise<Response> {
+  return exports.default.fetch(`https://queue.test${address}`);
+}
 
 async function readJobs(): Promise<unknown> {
-  const response = await exports.default.fetch("https://queue.test/api/jobs");
+  const response = await readList("/api/jobs");
   expect(response.status).toBe(200);
   return response.json();
 }
 
-function changeStatus(jobId: string, body: unknown): Promise<Response> {
-  return exports.default.fetch(`https://queue.test/api/jobs/${jobId}/status`, {
-    method: "PUT",
-    body: JSON.stringify(body),
+function sendJob(body: string, staffId: number | string | undefined): Promise<Response> {
+  return exports.default.fetch("https://queue.test/api/jobs", {
+    method: "POST",
+    headers: staffId === undefined ? {} : { "Staff-Id": staffId.toString() },
+    body,
   });
+}
+
+function addJob(input: object = {}, staffId = frontDesk): Promise<Response> {
+  return sendJob(
+    JSON.stringify({ requestNumber: crypto.randomUUID(), ...newJob, ...input }),
+    staffId,
+  );
+}
+
+async function count(table: "job" | "job_event"): Promise<unknown> {
+  return env.DB.prepare(`SELECT count(*) FROM ${table}`).first("count(*)");
 }
 
 beforeEach(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-  await env.DB.exec(addSampleJobs);
+  await env.DB.exec(addSampleData);
 });
 
 afterEach(async () => {
   await reset();
 });
 
-test("the list of jobs has the plate and the status of the sample job", async () => {
+test("the list of jobs has the data of the queue cards", async () => {
   expect(await readJobs()).toEqual({
-    jobs: [{ id: 1, plate: "B1234XYZ", status: "waiting" }],
+    jobs: [
+      {
+        id: 1,
+        plate: "B1234XYZ",
+        customerName: "Pak Yanto",
+        problem: "Servis rutin",
+        status: "waiting",
+      },
+      {
+        id: 2,
+        plate: "AE3365JM",
+        customerName: "Mbak Putri",
+        problem: "Rantai kendur",
+        status: "waiting",
+      },
+    ],
   });
 });
 
-test("a new status is in the answer and in the list", async () => {
-  const response = await changeStatus("1", { status: "in_repair" });
+test("a new job is in the answer, and at the end of the list", async () => {
+  const response = await addJob();
 
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ id: 1, plate: "B1234XYZ", status: "in_repair" });
-  expect(await readJobs()).toEqual({
-    jobs: [{ id: 1, plate: "B1234XYZ", status: "in_repair" }],
+  expect(response.status).toBe(201);
+  const job = { id: 3, ...newJob, status: "waiting" };
+  expect(await response.json()).toEqual(job);
+  expect(await readJobs()).toMatchObject({ jobs: [{ id: 1 }, { id: 2 }, job] });
+});
+
+test("the order of the list is the order in which the server saved the jobs", async () => {
+  for (const plate of ["Z9ZZ", "A1AA", "M5MM"]) await addJob({ plate });
+
+  expect(await readJobs()).toMatchObject({
+    jobs: [{ id: 1 }, { id: 2 }, { plate: "Z9ZZ" }, { plate: "A1AA" }, { plate: "M5MM" }],
   });
 });
 
-test("a status that does not exist is refused and changes nothing", async () => {
-  const response = await changeStatus("1", { status: "sold" });
+test("a time from the phone has no effect", async () => {
+  const before = new Date().toISOString();
+  const response = await addJob({ id: 0, time: "2001-01-01", createdTime: "2001-01-01" });
+
+  expect(await response.json()).toMatchObject({ id: 3 });
+  const time = await env.DB.prepare("SELECT created_time FROM job WHERE id = 3").first(
+    "created_time",
+  );
+  expect(typeof time === "string" && time >= before).toBe(true);
+});
+
+test.each([
+  ["d 1234-abc", "D1234ABC"],
+  [" b.5.xy ", "B5XY"],
+  ["12", "12"],
+  ["ABCDEF123456", "ABCDEF123456"],
+])("the plate %j is saved as %j", async (typed, saved) => {
+  const response = await addJob({ plate: typed });
+
+  expect(response.status).toBe(201);
+  expect(await response.json()).toMatchObject({ plate: saved });
+  expect(await readJobs()).toMatchObject({ jobs: [{}, {}, { plate: saved }] });
+});
+
+test("the customer name and the problem have no spaces at their ends", async () => {
+  const response = await addJob({ customerName: "  Bu Tuti ", problem: "\nGanti oli " });
+
+  expect(await response.json()).toMatchObject(newJob);
+});
+
+test.each([
+  { plate: "" },
+  { plate: "B" },
+  { plate: " - " },
+  { plate: "ABCDEF1234567" },
+  { plate: 1234 },
+  { plate: undefined },
+  { customerName: "" },
+  { customerName: "  " },
+  { customerName: null },
+  { customerName: "a".repeat(101) },
+  { problem: "" },
+  { problem: undefined },
+  { problem: "a".repeat(501) },
+  { requestNumber: "" },
+  { requestNumber: "1" },
+  { requestNumber: undefined },
+])("a job with the wrong data %j is refused and not saved", async (wrong) => {
+  const response = await addJob(wrong);
 
   expect(response.status).toBe(400);
-  expect(await readJobs()).toMatchObject({ jobs: [{ status: "waiting" }] });
+  expect(await count("job")).toBe(2);
 });
 
-test.each(["", "{", "null", '"in_repair"', "{}"])(
-  "a change with the text %j instead of a status is refused",
+test.each(["", "{", "null", '"D1234ABC"', "[]"])(
+  "a new job with the text %j is refused",
   async (body) => {
-    const response = await exports.default.fetch("https://queue.test/api/jobs/1/status", {
-      method: "PUT",
-      body,
-    });
-
-    expect(response.status).toBe(400);
+    expect((await sendJob(body, frontDesk)).status).toBe(400);
   },
 );
 
-test.each(["2", "0", "abc", "1.5", "1e0", "0x1"])(
-  "a change of the unknown job %s is not found",
-  async (jobId) => {
-    const response = await changeStatus(jobId, { status: "in_repair" });
+test("the same request two times makes one job and gives the same answer", async () => {
+  const requestNumber = crypto.randomUUID();
+  const first = await addJob({ requestNumber });
+  const second = await addJob({ requestNumber });
 
-    expect(response.status).toBe(404);
-  },
-);
+  expect(second.status).toBe(first.status);
+  expect(await second.json()).toEqual(await first.json());
+  expect(await count("job")).toBe(3);
+  expect(await count("job_event")).toBe(3);
+});
 
-test("only a PUT request changes a status", async () => {
-  const response = await exports.default.fetch("https://queue.test/api/jobs/1/status", {
-    method: "POST",
-    body: JSON.stringify({ status: "in_repair" }),
+test("the same request many times at the same moment makes one job", async () => {
+  const requestNumber = crypto.randomUUID();
+  const responses = await Promise.all(Array.from({ length: 8 }, () => addJob({ requestNumber })));
+
+  for (const response of responses) {
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ id: 3 });
+  }
+  expect(await count("job")).toBe(3);
+  expect(await count("job_event")).toBe(3);
+});
+
+test("the same request gives the same answer after the job is closed", async () => {
+  const requestNumber = crypto.randomUUID();
+  const first = await addJob({ requestNumber });
+  await env.DB.exec("UPDATE job SET status = 'cancelled' WHERE id = 3");
+  const second = await addJob({ requestNumber });
+
+  expect(second.status).toBe(first.status);
+  expect(await second.json()).toEqual(await first.json());
+  expect(await count("job")).toBe(3);
+});
+
+test("two people who add the same plate at the same moment make one job and get one question", async () => {
+  const responses = await Promise.all([addJob(), addJob({}, owner)]);
+
+  expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+  expect(await count("job")).toBe(3);
+  expect(await count("job_event")).toBe(3);
+});
+
+test("a plate with an open job gives that job, and saves nothing", async () => {
+  const response = await addJob({ plate: "b 1234 xyz" });
+
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({
+    error: "plate_has_open_job",
+    job: { id: 1, plate: "B1234XYZ", status: "waiting" },
   });
+  expect(await count("job")).toBe(2);
+  expect(await count("job_event")).toBe(2);
+});
+
+test("the front desk can add a plate that has an open job", async () => {
+  const response = await addJob({ plate: "B1234XYZ", acceptsSecondJob: true });
+
+  expect(response.status).toBe(201);
+  expect(await readJobs()).toMatchObject({
+    jobs: [{ plate: "B1234XYZ" }, {}, { plate: "B1234XYZ" }],
+  });
+});
+
+test.each(["collected", "cancelled"])(
+  "a job that is %s is not in the list, and its plate can come again",
+  async (status) => {
+    await env.DB.prepare("UPDATE job SET status = ? WHERE id = 1").bind(status).run();
+
+    expect(await readJobs()).toMatchObject({ jobs: [{ id: 2 }] });
+    expect((await addJob({ plate: "B1234XYZ" })).status).toBe(201);
+  },
+);
+
+test("the job history says who added the job and when, without the customer name", async () => {
+  await addJob({}, mechanicAtFrontDesk);
+
+  const event = await env.DB.prepare("SELECT * FROM job_event WHERE job_id = 3").first();
+  const job = await env.DB.prepare("SELECT created_time FROM job WHERE id = 3").first();
+  expect(event).toMatchObject({
+    staff_id: mechanicAtFrontDesk,
+    change: "added",
+    time: job?.["created_time"],
+  });
+  expect(JSON.stringify(event)).not.toContain("Tuti");
+});
+
+test("if the job history cannot be saved, the job is not saved", async () => {
+  await env.DB.exec("DROP TABLE job_event");
+  await env.DB.exec("CREATE TABLE job_event (request_number TEXT, job_id INTEGER)");
+
+  expect((await addJob()).status).toBe(500);
+  expect(await count("job")).toBe(2);
+});
+
+test.each([owner, frontDesk, mechanicAtFrontDesk])(
+  "the staff member %i can add a job",
+  async (staffId) => {
+    expect((await addJob({}, staffId)).status).toBe(201);
+  },
+);
+
+test.each([mechanic, 99, "", "abc", undefined])(
+  "the staff member %j cannot add a job",
+  async (staffId) => {
+    const body = JSON.stringify({ requestNumber: crypto.randomUUID(), ...newJob });
+
+    expect((await sendJob(body, staffId)).status).toBe(403);
+    expect(await count("job")).toBe(2);
+  },
+);
+
+test("the list of sample staff has the names and the roles", async () => {
+  const response = await readList("/api/sample-staff");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    staff: [
+      { id: 1, name: "Wulan", roles: ["owner"] },
+      { id: 2, name: "Dewi", roles: ["front_desk"] },
+      { id: 3, name: "Agus", roles: ["mechanic"] },
+      { id: 4, name: "Joko", roles: ["mechanic"] },
+      { id: 5, name: "Rian", roles: ["mechanic", "front_desk"] },
+    ],
+  });
+});
+
+test.each([
+  ["/api/jobs", "DELETE", "GET, POST"],
+  ["/api/sample-staff", "POST", "GET"],
+])("the address %s refuses the method %s", async (address, method, allowed) => {
+  const response = await exports.default.fetch(`https://queue.test${address}`, { method });
 
   expect(response.status).toBe(405);
-  expect(response.headers.get("Allow")).toBe("PUT");
-  expect(await readJobs()).toMatchObject({ jobs: [{ status: "waiting" }] });
+  expect(response.headers.get("Allow")).toBe(allowed);
 });
 
 test("an unknown address of the API is not found", async () => {
-  const response = await exports.default.fetch("https://queue.test/api/unknown");
-
-  expect(response.status).toBe(404);
+  expect((await readList("/api/unknown")).status).toBe(404);
 });
 
 test("no cache keeps the list of jobs", async () => {
-  const response = await exports.default.fetch("https://queue.test/api/jobs");
-
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect((await readList("/api/jobs")).headers.get("Cache-Control")).toBe("no-store");
 });
 
-test("adding the sample data again keeps a changed status", async () => {
-  await changeStatus("1", { status: "in_repair" });
+test("adding the sample data again keeps the jobs", async () => {
+  await addJob();
+  const jobs = await readJobs();
 
-  await env.DB.exec(addSampleJobs);
+  await env.DB.exec(addSampleData);
 
-  expect(await readJobs()).toEqual({
-    jobs: [{ id: 1, plate: "B1234XYZ", status: "in_repair" }],
-  });
-});
-
-test("the list of jobs is only for reading", async () => {
-  const response = await exports.default.fetch("https://queue.test/api/jobs", { method: "POST" });
-
-  expect(response.status).toBe(405);
-  expect(response.headers.get("Allow")).toBe("GET");
+  expect(await readJobs()).toEqual(jobs);
 });
 
 test("an error in the server gives an answer without details of the code", async () => {
+  await env.DB.exec("DROP TABLE job_event");
   await env.DB.exec("DROP TABLE job");
 
-  const response = await exports.default.fetch("https://queue.test/api/jobs");
+  const response = await readList("/api/jobs");
 
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "server_error" });
-});
-
-test("the list of jobs is in queue order", async () => {
-  await env.DB.exec("INSERT INTO job (plate, status) VALUES ('B5678ABC', 'waiting')");
-
-  expect(await readJobs()).toMatchObject({ jobs: [{ plate: "B1234XYZ" }, { plate: "B5678ABC" }] });
 });

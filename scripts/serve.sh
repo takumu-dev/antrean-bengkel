@@ -14,5 +14,5 @@ bin=node_modules/.bin
 export WRANGLER_HIDE_BANNER=true
 $bin/vite build --logLevel warn
 $bin/wrangler d1 migrations apply DB --local --persist-to "$state"
-$bin/wrangler d1 execute DB --local --persist-to "$state" --file sample-data/jobs.sql
+$bin/wrangler d1 execute DB --local --persist-to "$state" --file sample-data/shop.sql
 exec $bin/wrangler dev --port "$port" --persist-to "$state" --show-interactive-dev-session=false "$@"

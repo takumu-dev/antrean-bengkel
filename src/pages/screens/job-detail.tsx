@@ -1,8 +1,9 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import { formatPlate } from "../plate.ts";
+import { isOpenState, type JobState } from "../../shared/job.ts";
+import { formatPlate } from "../../shared/plate.ts";
 import { text } from "../text.ts";
-import { isOpenState, numberInFront, type Job, type JobEvent, type JobState } from "./job.ts";
+import { numberInFront, type Job, type JobEvent } from "./job.ts";
 import { Question, StatusWord } from "./parts.tsx";
 import { formatTime } from "./shop-time.ts";
 import { StatusButtons } from "./status-buttons.tsx";

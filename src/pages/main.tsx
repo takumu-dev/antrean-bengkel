@@ -1,6 +1,6 @@
 import { render } from "preact";
-import { QueuePage } from "./queue-page.tsx";
+import { StaffApp } from "./staff-app.tsx";
 
 const app = document.getElementById("app");
 if (app === null) throw new Error("index.html has no element with the id app");
-render(<QueuePage />, app);
+render(<StaffApp />, app);

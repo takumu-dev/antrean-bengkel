@@ -1,8 +1,9 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
+import { isStaffRole, staffRoles, type StaffRole } from "../../shared/staff.ts";
 import { text } from "../text.ts";
 import { Field, Question, focusFirstError, readText } from "./parts.tsx";
-import { isStaffRole, staffRoles, type StaffMember, type StaffRole } from "./staff-member.ts";
+import type { StaffMember } from "./staff-member.ts";
 
 interface StaffListProps {
   readonly staff: readonly StaffMember[];

@@ -4,9 +4,10 @@ Antrean Bengkel ("workshop queue") is a web app that replaces the paper queue of
 a motorcycle repair shop. Staff see the same list on all their devices, and
 customers see when their motorcycle is ready.
 
-The project is at its start, and there is no release yet. Now the app shows one
-sample job. A change of its status shows on all open pages. A second page shows
-all screens of version 1 with sample data.
+The project is at its start, and there is no release yet. Now the front desk can
+add a motorcycle, and it shows in the queue on all open pages. There is no
+sign-in yet: the list at the top selects a sample staff member. A second page
+shows all screens of version 1 with sample data.
 
 ## Start the app
 

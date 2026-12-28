@@ -1,41 +1,78 @@
-import { isJobStatus, type Job, type JobStatus } from "../shared/job.ts";
+import { isOpenState, type NewJob, type QueueJob } from "../shared/job.ts";
+import { isStaffRole, staffIdHeader, type StaffMember } from "../shared/staff.ts";
+
+/** On a weak connection a request can stay open for minutes. Then it counts as failed. */
+const longestWaitMs = 15_000;
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
-export async function fetchJobs(): Promise<readonly Job[] | undefined> {
-  const body = await fetchJson("/api/jobs");
-  if (typeof body !== "object" || body === null || !("jobs" in body)) return undefined;
-  const { jobs } = body;
-  return Array.isArray(jobs) && jobs.every(isJob) ? jobs : undefined;
+export async function fetchJobs(): Promise<readonly QueueJob[] | undefined> {
+  const jobs = readProperty((await send("/api/jobs"))?.body, "jobs");
+  return Array.isArray(jobs) && jobs.every(isQueueJob) ? jobs : undefined;
 }
 
-/** Returns the saved job, or `undefined` if the server did not confirm the change. */
-export async function changeJobStatus(jobId: number, status: JobStatus): Promise<Job | undefined> {
-  const body = await fetchJson(`/api/jobs/${jobId.toString()}/status`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status }),
+/** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
+export async function fetchSampleStaff(): Promise<readonly StaffMember[] | undefined> {
+  const staff = readProperty((await send("/api/sample-staff"))?.body, "staff");
+  return Array.isArray(staff) && staff.every(isStaffMember) ? staff : undefined;
+}
+
+export type SaveResult =
+  | { readonly outcome: "saved" | "plate_has_open_job"; readonly job: QueueJob }
+  | { readonly outcome: "not_saved" };
+
+/** The job is saved only if the server says so. */
+export async function saveNewJob(input: NewJob, staffId: number): Promise<SaveResult> {
+  const answer = await send("/api/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [staffIdHeader]: staffId.toString() },
+    body: JSON.stringify(input),
   });
-  return isJob(body) ? body : undefined;
+  if (answer?.status === 201 && isQueueJob(answer.body)) {
+    return { outcome: "saved", job: answer.body };
+  }
+  const openJob = readProperty(answer?.body, "job");
+  if (answer?.status === 409 && isQueueJob(openJob)) {
+    return { outcome: "plate_has_open_job", job: openJob };
+  }
+  return { outcome: "not_saved" };
 }
 
-async function fetchJson(address: string, init?: RequestInit): Promise<unknown> {
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+async function send(address: string, init?: RequestInit): Promise<Answer | undefined> {
   try {
-    const response = await fetch(address, init);
-    return await response.json();
+    const response = await fetch(address, { ...init, signal: AbortSignal.timeout(longestWaitMs) });
+    return { status: response.status, body: await response.json() };
   } catch {
     return undefined;
   }
 }
 
-function isJob(value: unknown): value is Job {
+function readProperty(value: unknown, name: string): unknown {
+  if (typeof value !== "object" || value === null) return undefined;
+  return Object.entries(value).find(([key]) => key === name)?.[1];
+}
+
+function isQueueJob(value: unknown): value is QueueJob {
+  const customerName = readProperty(value, "customerName");
   return (
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    typeof value.id === "number" &&
-    "plate" in value &&
-    typeof value.plate === "string" &&
-    "status" in value &&
-    isJobStatus(value.status)
+    typeof readProperty(value, "id") === "number" &&
+    typeof readProperty(value, "plate") === "string" &&
+    (typeof customerName === "string" || customerName === null) &&
+    typeof readProperty(value, "problem") === "string" &&
+    isOpenState(readProperty(value, "status"))
+  );
+}
+
+function isStaffMember(value: unknown): value is StaffMember {
+  const roles = readProperty(value, "roles");
+  return (
+    typeof readProperty(value, "id") === "number" &&
+    typeof readProperty(value, "name") === "string" &&
+    Array.isArray(roles) &&
+    roles.every(isStaffRole)
   );
 }

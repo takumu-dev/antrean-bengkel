@@ -8,6 +8,11 @@ export function normalizePlate(plate: string): string {
   return plate.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+/** The length of a normalized plate. The app refuses all others. */
+export function hasPlateLength(plate: string): boolean {
+  return plate.length >= 2 && plate.length <= 12;
+}
+
 /** New motorcycles can have a temporary number, so an unusual plate is not an error. */
 export function isUsualPlate(plate: string): boolean {
   return /^[A-Z]{1,2}\d{1,4}[A-Z]{0,3}$/.test(plate);

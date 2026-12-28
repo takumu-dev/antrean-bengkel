@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { formatPlate } from "../plate.ts";
+import { formatPlate } from "../../shared/plate.ts";
 import { text } from "../text.ts";
 import { numberInFront, type Job } from "./job.ts";
 import { StatusWord } from "./parts.tsx";

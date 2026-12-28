@@ -1,8 +1,9 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import { formatPlate, isUsualPlate, normalizePlate } from "../plate.ts";
+import { isOpenState, maxLength, openStates, type OpenState } from "../../shared/job.ts";
+import { formatPlate, hasPlateLength, isUsualPlate, normalizePlate } from "../../shared/plate.ts";
 import { text } from "../text.ts";
-import { isOpenState, openStates, type Job, type JobInput, type OpenState } from "./job.ts";
+import type { Job, JobInput } from "./job.ts";
 import { Field, Question, focusFirstError, readText } from "./parts.tsx";
 
 /** What the front desk can correct in an open job. */
@@ -15,15 +16,35 @@ export interface Correction extends JobInput {
 type InputName = "plate" | "customerName" | "problem" | "repairMechanic";
 type Errors = Partial<Record<InputName, string>>;
 
+type OpenJob = Pick<Job, "plate" | "status">;
+
+export type AddResult =
+  | { readonly outcome: "saved" | "not_saved" }
+  | { readonly outcome: "plate_has_open_job"; readonly job: OpenJob };
+
 interface AddJobProps {
-  readonly mechanics: readonly string[];
-  readonly openJobs: readonly Job[];
-  readonly onAdd: (input: JobInput) => void;
+  /** Without this list, the form does not ask for a named mechanic. */
+  readonly mechanics?: readonly string[];
+  /** After the job is saved, this function also goes to the next screen. */
+  readonly onAdd: (input: JobInput, acceptsSecondJob: boolean) => AddResult | Promise<AddResult>;
 }
 
-export function AddJob({ mechanics, openJobs, onAdd }: AddJobProps): JSX.Element {
-  // The form keeps its text while the app asks about a plate that is already in the queue.
-  const [asksAbout, setAsksAbout] = useState<{ input: JobInput; openJob: Job } | null>(null);
+type AddState =
+  | { readonly step: "typing" | "saving" | "not_saved" }
+  | { readonly step: "asking"; readonly input: JobInput; readonly openJob: OpenJob };
+
+/** The form stays on the screen in all steps, so that it keeps its text. */
+export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
+  const [state, setState] = useState<AddState>({ step: "typing" });
+
+  async function add(input: JobInput, acceptsSecondJob: boolean): Promise<void> {
+    setState({ step: "saving" });
+    const result = await onAdd(input, acceptsSecondJob);
+    if (result.outcome === "not_saved") setState({ step: "not_saved" });
+    if (result.outcome === "plate_has_open_job") {
+      setState({ step: "asking", input, openJob: result.job });
+    }
+  }
 
   return (
     <>
@@ -31,30 +52,35 @@ export function AddJob({ mechanics, openJobs, onAdd }: AddJobProps): JSX.Element
       <JobForm
         job={null}
         mechanics={mechanics}
-        submitText={text.jobForm.add}
-        onSubmit={(input) => {
-          const openJob = openJobs.find((job) => job.plate === input.plate);
-          if (openJob === undefined) onAdd(input);
-          else setAsksAbout({ input, openJob });
-        }}
+        submitText={state.step === "saving" ? text.jobForm.saving : text.jobForm.add}
+        isSaving={state.step === "saving"}
+        onSubmit={(input) => void add(input, false)}
       />
-      {asksAbout !== null && (
+      {state.step === "not_saved" && (
+        <p ref={showWholeMessage} class="error" role="alert">
+          {text.jobForm.notSaved}
+        </p>
+      )}
+      {state.step === "asking" && (
         <Question
           question={text.jobForm.alreadyOpen(
-            formatPlate(asksAbout.openJob.plate),
-            text.status[asksAbout.openJob.status],
+            formatPlate(state.openJob.plate),
+            text.status[state.openJob.status],
           )}
           yes={text.jobForm.addAnyway}
-          onYes={() => {
-            onAdd(asksAbout.input);
-          }}
+          onYes={() => void add(state.input, true)}
           onNo={() => {
-            setAsksAbout(null);
+            setState({ step: "typing" });
           }}
         />
       )}
     </>
   );
+}
+
+/** On a small screen, the message is below the button and thus below the end of the screen. */
+function showWholeMessage(message: HTMLElement | null): void {
+  message?.scrollIntoView({ block: "center" });
 }
 
 interface CorrectJobProps {
@@ -75,12 +101,15 @@ export function CorrectJob({ job, mechanics, onCorrect }: CorrectJobProps): JSX.
 interface JobFormProps {
   /** `null` for a new job. */
   readonly job: Job | null;
-  readonly mechanics: readonly string[];
+  readonly mechanics: readonly string[] | undefined;
   readonly submitText: string;
+  /** The text cannot change during this time, because the server already has it. */
+  readonly isSaving?: boolean;
   readonly onSubmit: (correction: Correction) => void;
 }
 
-function JobForm({ job, mechanics, submitText, onSubmit }: JobFormProps): JSX.Element {
+function JobForm(props: JobFormProps): JSX.Element {
+  const { job, mechanics, submitText, isSaving = false, onSubmit } = props;
   const [errors, setErrors] = useState<Errors>({});
   const [plate, setPlate] = useState(job?.plate ?? "");
   const [status, setStatus] = useState<OpenState>(
@@ -119,6 +148,7 @@ function JobForm({ job, mechanics, submitText, onSubmit }: JobFormProps): JSX.El
             class="plate"
             name="plate"
             defaultValue={formatPlate(plate)}
+            readOnly={isSaving}
             autocomplete="off"
             autocapitalize="characters"
             // The note about an unusual plate comes when the person goes to the next input.
@@ -134,23 +164,34 @@ function JobForm({ job, mechanics, submitText, onSubmit }: JobFormProps): JSX.El
             {...attributes}
             name="customerName"
             defaultValue={job?.customerName ?? ""}
+            readOnly={isSaving}
+            maxLength={maxLength.customerName}
             autocomplete="off"
           />
         )}
       </Field>
       <Field label={text.problem} error={errors.problem}>
         {(attributes) => (
-          <textarea {...attributes} name="problem" rows={2} defaultValue={job?.problem ?? ""} />
+          <textarea
+            {...attributes}
+            name="problem"
+            rows={2}
+            defaultValue={job?.problem ?? ""}
+            readOnly={isSaving}
+            maxLength={maxLength.problem}
+          />
         )}
       </Field>
-      <Field label={text.jobForm.namedMechanic}>
-        {(attributes) => (
-          <select {...attributes} name="namedMechanic">
-            <option value="">{text.jobForm.anyMechanic}</option>
-            <MechanicOptions names={mechanics} selected={job?.namedMechanic ?? null} />
-          </select>
-        )}
-      </Field>
+      {mechanics !== undefined && (
+        <Field label={text.jobForm.namedMechanic}>
+          {(attributes) => (
+            <select {...attributes} name="namedMechanic">
+              <option value="">{text.jobForm.anyMechanic}</option>
+              <MechanicOptions names={mechanics} selected={job?.namedMechanic ?? null} />
+            </select>
+          )}
+        </Field>
+      )}
       {job !== null && (
         <Field label={text.jobForm.status}>
           {(attributes) => (
@@ -176,12 +217,14 @@ function JobForm({ job, mechanics, submitText, onSubmit }: JobFormProps): JSX.El
           {(attributes) => (
             <select {...attributes} name="repairMechanic">
               <option value="">{text.jobForm.chooseMechanic}</option>
-              <MechanicOptions names={mechanics} selected={job?.repairMechanic ?? null} />
+              <MechanicOptions names={mechanics ?? []} selected={job?.repairMechanic ?? null} />
             </select>
           )}
         </Field>
       )}
-      <button type="submit">{submitText}</button>
+      <button type="submit" disabled={isSaving}>
+        {submitText}
+      </button>
     </form>
   );
 }
@@ -210,9 +253,7 @@ function plateHint(plate: string): string {
 function findErrors(input: Correction): Errors {
   const errors: Errors = {};
   if (input.plate === "") errors.plate = text.required;
-  else if (input.plate.length < 2 || input.plate.length > 12) {
-    errors.plate = text.jobForm.plateLength;
-  }
+  else if (!hasPlateLength(input.plate)) errors.plate = text.jobForm.plateLength;
   if (input.customerName === "") errors.customerName = text.required;
   if (input.problem === "") errors.problem = text.required;
   if (input.status !== "waiting" && input.repairMechanic === null) {
