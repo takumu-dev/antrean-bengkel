@@ -2,10 +2,17 @@ import type { NewJob, QueueJob } from "../shared/job.ts";
 
 const queueJob = "SELECT id, plate, customer_name AS customerName, problem, status FROM job";
 const isOpen = "status NOT IN ('collected', 'cancelled')";
+/**
+ * An open job with the same plate, or one that an earlier try of the same form added. The person did
+ * not see that it is saved, and possibly corrected its plate. ?1 is the plate, and ?2 is the list of
+ * earlier request numbers.
+ */
+const isSameMotorcycle = `${isOpen} AND (plate = ?1 OR id IN (
+  SELECT job_id FROM job_event WHERE request_number IN (SELECT value FROM json_each(?2))))`;
 
 export interface AddJobResult {
   readonly outcome: "saved" | "plate_has_open_job";
-  /** The saved job, or the open job that has the same plate. */
+  /** The saved job, or the open job that is possibly the same motorcycle. */
   readonly job: QueueJob;
 }
 
@@ -23,6 +30,7 @@ export async function addJob(
   now: Date,
 ): Promise<AddJobResult> {
   const time = now.toISOString();
+  const earlierRequestNumbers = JSON.stringify(input.earlierRequestNumbers);
   try {
     // One batch is one transaction: the job and its history are saved together, or not at all. The
     // check for an open job is in it too, because two people can add the same plate at one moment.
@@ -30,10 +38,17 @@ export async function addJob(
       db
         .prepare(
           `INSERT INTO job (plate, customer_name, problem, status, created_time)
-           SELECT ?1, ?2, ?3, 'waiting', ?4
-           WHERE ?5 OR NOT EXISTS (SELECT 1 FROM job WHERE plate = ?1 AND ${isOpen})`,
+           SELECT ?1, ?3, ?4, 'waiting', ?5
+           WHERE ?6 OR NOT EXISTS (SELECT 1 FROM job WHERE ${isSameMotorcycle})`,
         )
-        .bind(input.plate, input.customerName, input.problem, time, input.acceptsSecondJob ? 1 : 0),
+        .bind(
+          input.plate,
+          earlierRequestNumbers,
+          input.customerName,
+          input.problem,
+          time,
+          input.acceptsSecondJob ? 1 : 0,
+        ),
       db
         .prepare(
           `INSERT INTO job_event (job_id, staff_id, time, change, request_number)
@@ -52,8 +67,8 @@ export async function addJob(
   if (savedJob !== null) return { outcome: "saved", job: savedJob };
 
   const openJob = await db
-    .prepare(`${queueJob} WHERE plate = ? AND ${isOpen} ORDER BY id LIMIT 1`)
-    .bind(input.plate)
+    .prepare(`${queueJob} WHERE ${isSameMotorcycle} ORDER BY id LIMIT 1`)
+    .bind(input.plate, earlierRequestNumbers)
     .first<QueueJob>();
   if (openJob === null) throw new Error("The new job is not in the database");
   return { outcome: "plate_has_open_job", job: openJob };

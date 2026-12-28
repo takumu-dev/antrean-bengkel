@@ -29,6 +29,8 @@ export interface NewJob {
   readonly problem: string;
   /** The phone makes this number. The server does the same request one time only. */
   readonly requestNumber: string;
+  /** Earlier tries of the same form with a different text. The phone does not know if they are saved. */
+  readonly earlierRequestNumbers: readonly string[];
   /** The front desk knows that the plate already has an open job. */
   readonly acceptsSecondJob: boolean;
 }

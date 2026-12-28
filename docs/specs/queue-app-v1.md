@@ -155,7 +155,7 @@ These statements must always be true:
 - The app says "saved" only after the server confirms the change.
 - If the connection fails, the app says that the change is not saved. It keeps the text in the form. A request without an answer after 15 seconds is a failed connection.
 - While the app saves, the form stays on the screen and its text cannot change. The "back" button works again after the answer. Thus a failed save is always visible.
-- Each change has a request number that the phone makes. If the phone sends the same request again, the server does the change one time and gives the same answer. After a failed try, the same text keeps its number. A different text gets a new number.
+- Each change has a request number that the phone makes. If the phone sends the same request again, the server does the change one time and gives the same answer. After a failed try, the same text keeps its number. A different text gets a new number. If an earlier try of the same form is already saved, the app shows that job and asks before it adds a second one, also when the plate is different.
 - Each job has a version number. If another person changed the job first, the server refuses the change, and the app shows the new data.
 - A change and its row in the job history are saved together, or not at all.
 

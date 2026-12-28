@@ -146,6 +146,45 @@ test("a changed text after a lost answer is a new job, so the app asks first", a
   await expect(page.getByRole("dialog")).toContainText("F 3333 AA sudah ada di antrean");
 });
 
+test("a changed plate after a lost answer makes no second job, because the app asks first", async ({
+  page,
+  request,
+}) => {
+  await openForm(page);
+  await page.clock.install();
+  await fillForm(page, "F 3333 CC");
+  await loseNextAnswer(page);
+  await formButton(page).click();
+  await expect(page.getByRole("alert")).toContainText("belum tersimpan");
+
+  await page.getByLabel("Nomor plat").fill("F 3333 CD");
+  await formButton(page).click();
+
+  await expect(page.getByRole("dialog")).toContainText("F 3333 CC sudah ada di antrean");
+  expect(await countJobs(request, "F3333CC")).toBe(1);
+  expect(await countJobs(request, "F3333CD")).toBe(0);
+});
+
+test("after a lost answer and a reload, the app asks before it adds the plate again", async ({
+  page,
+  request,
+}) => {
+  await openForm(page);
+  await page.clock.install();
+  await fillForm(page, "F 3333 DD");
+  await loseNextAnswer(page);
+  await formButton(page).click();
+  await expect(page.getByText("belum tersimpan")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByLabel("Nomor plat")).toHaveValue("");
+  await fillForm(page, "F 3333 DD");
+  await formButton(page).click();
+
+  await expect(page.getByRole("dialog")).toContainText("F 3333 DD sudah ada di antrean");
+  expect(await countJobs(request, "F3333DD")).toBe(1);
+});
+
 test("the first text again after a lost answer and a changed text makes no second job", async ({
   page,
   request,

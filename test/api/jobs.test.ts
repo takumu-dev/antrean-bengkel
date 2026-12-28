@@ -134,6 +134,9 @@ test.each([
   { requestNumber: "" },
   { requestNumber: "1" },
   { requestNumber: undefined },
+  { earlierRequestNumbers: "1" },
+  { earlierRequestNumbers: ["1"] },
+  { earlierRequestNumbers: [null] },
 ])("a job with the wrong data %j is refused and not saved", async (wrong) => {
   const response = await addJob(wrong);
 
@@ -200,6 +203,27 @@ test("a plate with an open job gives that job, and saves nothing", async () => {
   });
   expect(await count("job")).toBe(2);
   expect(await count("job_event")).toBe(2);
+});
+
+test("a changed plate gives the job that an earlier try of the same form added", async () => {
+  const earlier = crypto.randomUUID();
+  await addJob({ requestNumber: earlier });
+  const changed = { plate: "D1234ABD", earlierRequestNumbers: [crypto.randomUUID(), earlier] };
+
+  const response = await addJob(changed);
+
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ job: { id: 3, plate: "D1234ABC" } });
+  expect(await count("job")).toBe(3);
+
+  expect((await addJob({ ...changed, acceptsSecondJob: true })).status).toBe(201);
+  expect(await count("job")).toBe(4);
+});
+
+test("an earlier try that did not reach the server has no effect", async () => {
+  const response = await addJob({ earlierRequestNumbers: [crypto.randomUUID()] });
+
+  expect(response.status).toBe(201);
 });
 
 test("the front desk can add a plate that has an open job", async () => {

@@ -142,7 +142,8 @@ interface AddScreenProps {
 
 function AddScreen({ staffId, isSaving, onSaving, onSaved }: AddScreenProps): JSX.Element {
   // The server saves a request with the same number one time only. If an answer is lost and the person
-  // tries again with the same text, the number stays the same. A different text is a different job.
+  // tries again with the same text, the number stays the same. A different text gets a new number, and
+  // the server also gets the numbers before it. Then it can ask if an earlier try is already saved.
   const requestNumbersRef = useRef(new Map<string, string>());
 
   return (
@@ -153,9 +154,19 @@ function AddScreen({ staffId, isSaving, onSaving, onSaved }: AddScreenProps): JS
           const content = JSON.stringify([plate, customerName, problem]);
           const requestNumber = requestNumbersRef.current.get(content) ?? crypto.randomUUID();
           requestNumbersRef.current.set(content, requestNumber);
+          const earlierRequestNumbers = [...requestNumbersRef.current.values()].filter(
+            (number) => number !== requestNumber,
+          );
           onSaving(true);
           const result = await saveNewJob(
-            { plate, customerName, problem, requestNumber, acceptsSecondJob },
+            {
+              plate,
+              customerName,
+              problem,
+              requestNumber,
+              earlierRequestNumbers,
+              acceptsSecondJob,
+            },
             staffId,
           );
           onSaving(false);
