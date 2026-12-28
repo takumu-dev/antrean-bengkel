@@ -1,0 +1,23 @@
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Packages and build output
+node_modules/
+dist/
+*.tsbuildinfo
+worker-configuration.d.ts
+
+# Local databases and secrets
+.wrangler/
+.dev.vars*
+.env*
+
+# Test output
+test-results/
+playwright-report/
