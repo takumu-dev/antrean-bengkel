@@ -58,8 +58,11 @@ test("the queue cards are small and show the customer name", async ({ page }) =>
 });
 
 test("on a phone, a button for each status goes to its jobs", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
   await signInAs(page, "Meja depan");
   const firstWaitingJob = job(page, "AG 5540 YV");
+  // Without this line, the next check also passes before the queue shows.
+  await expect(firstWaitingJob).toBeVisible();
   await expect(firstWaitingJob).not.toBeInViewport();
   await page.getByRole("button", { name: "Menunggu (6)" }).click();
   await expect(firstWaitingJob).toBeInViewport({ ratio: 1 });
@@ -73,7 +76,9 @@ test("on a phone, a button for each status goes to its jobs", async ({ page }) =
   const row = await page.locator(".status-buttons").boundingBox();
   expect(new Set(boxes.map((box) => box?.y)).size).toBe(1);
   expect(row?.height).toBeLessThanOrEqual(60);
-  expect((await title.boundingBox())?.y).toBeGreaterThanOrEqual((row?.y ?? 0) + (row?.height ?? 0));
+  // The browser can round the position of the page by less than 1 px.
+  const endOfRow = (row?.y ?? 0) + (row?.height ?? 0);
+  expect((await title.boundingBox())?.y).toBeGreaterThan(endOfRow - 1);
   for (const button of buttons) {
     await expect(button).toBeInViewport({ ratio: 1 });
     expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
