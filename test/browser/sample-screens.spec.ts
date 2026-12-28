@@ -1,6 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { findProblems } from "./find-problems.ts";
+import { signIn } from "./phone.ts";
 
 const note = "Data contoh. Tidak ada yang disimpan.";
 
@@ -19,7 +20,8 @@ function job(page: Page, plate: string) {
   return page.getByRole("link", { name: plate });
 }
 
-test("the first page has a link to the sample screens", async ({ page }) => {
+test("the queue of the app has a link to the sample screens", async ({ page }) => {
+  await signIn(page, "Dewi");
   await page.goto("/");
   await page.getByRole("link", { name: "Lihat contoh semua layar" }).click();
   await expect(page.getByText(note)).toBeVisible();

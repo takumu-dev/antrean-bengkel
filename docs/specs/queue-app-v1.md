@@ -187,11 +187,13 @@ A job counts one time, on the last day on which it reached ready. If the front d
 ### 6.1 Sign-in
 
 - Staff sign in with a name and a PIN of 6 digits. The owner sets the PIN. The app refuses easy PINs such as `000000` and `123456`.
-- The staff member types the name. The page does not show a list of names, because all people on the internet can open it. The phone remembers the last name.
-- A sign-in stays valid for 30 days on that phone, counted from the sign-in.
-- Five wrong PINs in sequence lock the name for 15 minutes. Phones that are already signed in continue to work.
+- The staff member types the name. The page does not show a list of names, because all people on the internet can open it. The phone remembers the last name. The letters A to Z can be capital or small.
+- A sign-in stays valid for 30 days on that phone, counted from the sign-in. Then the page asks for the name and the PIN again.
+- A person can sign out with the button "Keluar". Thus two people can use one device one after the other.
+- After the sign-in, a mechanic sees "Pekerjaan saya" first. Each other person sees the queue.
+- Five wrong PINs in sequence lock the name for 15 minutes. The page shows the time of the next try. Phones that are already signed in continue to work. A sequence ends one day after its first wrong PIN.
 - The app gives the same answer for a wrong PIN and for an unknown name.
-- There is also a limit on wrong tries from one internet address, because an attacker can try one PIN on many names. All devices of the shop share one address, so this limit is higher: 30 wrong tries in 15 minutes.
+- There is also a limit on wrong tries from one internet address, because an attacker can try one PIN on many names. All devices of the shop share one address, so this limit is higher: 30 wrong tries in 15 minutes lock the address for 15 minutes. The time starts at the first wrong try. All IPv6 addresses with the same first 64 bits count as one address.
 
 ### 6.2 Staff
 
@@ -201,7 +203,7 @@ A job counts one time, on the last day on which it reached ready. If the front d
 - **Remove.** This stops the sign-in and removes the name from all lists of active staff. Old jobs and reports keep the name.
 - When a stopped or removed mechanic is the named mechanic of a waiting job, or the repair mechanic of a job that is not ready, the front desk sees a notice with these jobs. The front desk then gives each job to another mechanic or removes the name.
 - The last owner cannot be removed. For the last owner, "stop sign-in" is not available. They set a new PIN, which ends all other sign-ins.
-- **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours.
+- **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours. The owner types it on the page `/#/setup`, together with a name and a new PIN. No other page has a link to this page. For an owner who has a PIN, the new PIN ends all sign-ins of that person. The code does not work for the name of a person who is not an owner. If the answer to the code is lost, the page says that the new PIN is possibly saved and gives a link to the sign-in page.
 
 ### 6.3 Customer link
 
@@ -221,8 +223,10 @@ A job counts one time, on the last day on which it reached ready. If the front d
 ### 6.5 Protection
 
 - Each request that changes data must come from the pages of the app. The server checks the origin and the sign-in cookie. Scripts cannot read the cookie.
-- The database keeps only a hash of the sign-in token.
-- A slow PIN hash does not fit in the CPU time of the free hosting plan. The app uses a keyed hash (HMAC-SHA-256) with a different salt for each person and a secret that is not in the database. A PIN of 6 digits has only one million values. If a person steals the database and the secret, they can find all PINs quickly. The lock protects against tries through the internet.
+- Without a valid sign-in, the server refuses each request of a staff page, also a request that only reads.
+- A change and a sign-out also say which person the page shows. If a different person signed in on the same browser, the server refuses the request, and the page then shows the new person.
+- The database keeps only a hash of the sign-in token and of the setup code. For a wrong try, it keeps a keyed hash of the typed name and of the internet address, and not the text.
+- A slow PIN hash does not fit in the CPU time of the free hosting plan. The app uses a keyed hash (HMAC-SHA-256) with a different salt for each person and a secret that is not in the database. A PIN of 6 digits has only one million values. If a person steals the database and the secret, they can find all PINs quickly. The lock protects against tries through the internet. See [the decision](../adr/0004-a-keyed-hash-for-the-pin.md).
 - Search engines do not index any page. Pages with a private address send no referrer.
 - Logs contain no PIN, no customer name and no private address.
 
@@ -231,6 +235,7 @@ A job counts one time, on the last day on which it reached ready. If the front d
 | Screen   | Indonesian title  | Users             | Main content                                                                                                |
 | -------- | ----------------- | ----------------- | ----------------------------------------------------------------------------------------------------------- |
 | Sign-in  | Masuk             | Staff             | Name, PIN                                                                                                   |
+| Setup    | Atur PIN pemilik  | Owner             | Setup code, name, new PIN                                                                                   |
 | Queue    | Antrean           | Staff             | Open jobs in groups by status, with the customer name. Waiting jobs in queue order with the number in front |
 | My work  | Pekerjaan saya    | Mechanic          | The button "take next", and the jobs of this mechanic                                                       |
 | Add      | Tambah motor      | Front desk        | Plate, name, problem, named mechanic (optional)                                                             |
@@ -262,7 +267,7 @@ Rules for all screens:
 
 **My work.** When the page opens, jobs in repair are first, then jobs that wait for parts, then ready jobs. While the page is open, no card moves, changes its height or goes away, also after an update or a change by another person. A new job comes at the end. A ready job has the button "Urungkan" until it is collected. A job that is collected or cancelled keeps its card, without buttons, until the page opens again.
 
-**Fast taps.** After a tap that changes data or opens a question, the page ignores all taps for 1 second. A fast second tap can thus not change the next job, undo the change or answer the question. The page does the same when it opens a job, and when an update changes the buttons of a job, because a different button can then be below the finger.
+**Fast taps.** After a tap that changes data or opens a question, the page ignores all taps for 1 second. A fast second tap can thus not change the next job, undo the change or answer the question. The page does the same when it opens a job, and when an update changes the buttons of a job, because a different button can then be below the finger. It also does this when a person signs in or signs out.
 
 **TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. There is always space between a plate and its status, also for the widest plate. If all jobs do not fit, the page shows the next part after 10 seconds. Then it also shows the number of the part and of all parts, for example "1/2".
 
@@ -311,7 +316,7 @@ The queue rule for "take next" also exists as one SQL statement, because two mec
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `staff`           | id, name, roles, PIN hash, PIN salt, removed time                                                                                                                                            |
 | `session`         | token hash, staff id, start time, end time                                                                                                                                                   |
-| `sign_in_failure` | key (name or internet address), count, time of the first try, end of the lock                                                                                                                |
+| `sign_in_failure` | key (keyed hash of the name or of the internet address), count, time of the first try, end of the lock                                                                                       |
 | `setup_code`      | code hash, end time, used time                                                                                                                                                               |
 | `job`             | id (gives the queue order), plate, customer name (can be empty after deletion), problem, status, named mechanic, repair mechanic, created time, ready time, closing time, link code, version |
 | `job_event`       | id, job id, staff id, time, type of change, version of the job after the change, request number (unique)                                                                                     |

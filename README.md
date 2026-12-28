@@ -8,9 +8,9 @@ The project is at its start, and there is no release yet. Now the front desk can
 add a motorcycle, and a mechanic can take the next one and change its status
 until the customer collects it. A mechanic can undo "ready". The page of a
 motorcycle shows its history. The queue shows each change on all open pages, and
-each waiting motorcycle shows the number in front. There is no sign-in yet: the
-list at the top selects a sample staff member. A second page shows all screens
-of version 1 with sample data.
+each waiting motorcycle shows the number in front. Staff sign in with a name and
+a PIN, and the server checks the role of the person at each request. A second
+page shows all screens of version 1 with sample data.
 
 ## Start the app
 
@@ -25,10 +25,32 @@ Open <http://localhost:8787>. The app runs on your computer with a local
 database, and you need no account. The database keeps its data after a restart.
 To start again with new sample data, delete the folder `.wrangler/state`.
 
+### Sign in
+
+The local database has five sample staff members. They all have the PIN `246810`.
+
+| Name  | Role                    |
+| ----- | ----------------------- |
+| Wulan | Owner                   |
+| Dewi  | Front desk              |
+| Agus  | Mechanic                |
+| Joko  | Mechanic                |
+| Rian  | Mechanic and front desk |
+
+A setup code gives a PIN to a new owner, or to an owner who lost the PIN. The
+code works one time and stops after 24 hours. This command makes a code for the
+local database and prints it. The app can run at the same time.
+
+```sh
+pnpm run setup-code
+```
+
+Then type the code on <http://localhost:8787/#/setup>.
+
 ## Try all screens
 
-Open <http://localhost:8787/contoh/>, or press "Lihat contoh semua layar" on the
-first page. You can go through the screens as the front desk, a mechanic, the
+Open <http://localhost:8787/contoh/>, or press "Lihat contoh semua layar" below
+the queue. You can go through the screens as the front desk, a mechanic, the
 owner, a customer and the TV. The data is only in the memory of the page. The
 server gets nothing, and a reload brings the first sample data back.
 

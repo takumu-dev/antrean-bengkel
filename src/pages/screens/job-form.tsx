@@ -5,7 +5,7 @@ import { formatPlate, hasPlateLength, isUsualPlate, normalizePlate } from "../..
 import type { StaffName } from "../../shared/staff.ts";
 import { text } from "../text.ts";
 import type { Job, JobInput } from "./job.ts";
-import { Field, Question, focusFirstError, readText } from "./parts.tsx";
+import { Field, Question, focusFirstError, readText, showWholeMessage } from "./parts.tsx";
 
 /** What the front desk can correct in an open job. */
 export interface Correction extends JobInput {
@@ -85,11 +85,6 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
       )}
     </>
   );
-}
-
-/** On a small screen, the message is below the button and thus below the end of the screen. */
-function showWholeMessage(message: HTMLElement | null): void {
-  message?.scrollIntoView({ block: "center" });
 }
 
 interface CorrectJobProps {

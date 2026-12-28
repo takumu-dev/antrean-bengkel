@@ -72,7 +72,7 @@ export function SampleApp(): JSX.Element {
 
   return (
     <div class={address.role === "tv" ? "page dark" : "page"}>
-      <div class="sample-note">
+      <div class="top-row sample">
         <span>{text.sample.note}</span>
         {address.role !== "start" && <a href={startAddress}>{text.sample.changeRole}</a>}
       </div>
@@ -188,8 +188,11 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
         <SignIn
           lastName={person.name}
           note={text.sample.anyPin}
+          needsPin={false}
           onSignIn={() => {
             window.location.hash = addressOf(navigation[role][0]);
+            ignoreTaps();
+            return undefined;
           }}
         />
       );

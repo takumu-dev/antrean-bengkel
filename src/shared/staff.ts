@@ -25,5 +25,26 @@ export function canTakeJobs({ roles }: StaffMember): boolean {
   return roles.includes("mechanic");
 }
 
-/** The header of a request that says who sends it. The sign-in will replace it. */
+/** The data of the sign-in page. */
+export interface SignInRequest {
+  readonly name: string;
+  readonly pin: string;
+}
+
+/** The data of the page for the first owner, or for an owner who lost the PIN. */
+export interface SetupRequest extends SignInRequest {
+  readonly code: string;
+}
+
+export const longestStaffName = 100;
+
+/** People do not see a difference between one space and two. */
+export function normalizeName(typed: string): string {
+  return typed.normalize("NFC").trim().replace(/\s+/g, " ");
+}
+
+/**
+ * The header of a change that says which person the page shows. All tabs of a browser have the same
+ * sign-in, so after a new sign-in in one tab, another tab can still show the person before.
+ */
 export const staffIdHeader = "Staff-Id";

@@ -48,7 +48,9 @@ here in full.
 
 - Migrations are numbered SQL files. A released migration never changes.
 - Tables are `STRICT`, so that SQLite checks the types.
-- Values go into a statement with `bind`, never into its text.
+- Values go into a statement with `bind`, never into its text. The command of
+  Wrangler cannot do this. A script that uses it puts only values into the text
+  that it makes itself.
 
 ## Tests
 

@@ -12,8 +12,6 @@ export const text = {
     cancelled: "Dibatalkan",
   } satisfies Record<JobState, string>,
   seeSampleScreens: "Lihat contoh semua layar",
-  /** The choice of a sample staff member, until the app has a sign-in. */
-  tryAs: "Coba sebagai",
   connectionLost: (lastUpdate: string) => `Koneksi terputus. Data terakhir: ${lastUpdate}.`,
   connectionLostBeforeData: "Koneksi terputus. Antrean belum bisa dimuat.",
 
@@ -21,6 +19,7 @@ export const text = {
   no: "Batal",
   save: "Simpan",
   saving: "Menyimpan…",
+  notSaved: "Belum tersimpan. Periksa koneksi internet, lalu coba lagi.",
   required: "Wajib diisi",
   plate: "Nomor plat",
   customerName: "Nama pelanggan",
@@ -39,6 +38,24 @@ export const text = {
     name: "Nama",
     pin: "PIN (6 angka)",
     submit: "Masuk",
+    checking: "Memeriksa…",
+    wrongNameOrPin: "Nama atau PIN salah.",
+    locked: (time: string) =>
+      `Terlalu banyak percobaan yang salah. Coba lagi setelah pukul ${time}.`,
+    noAnswer: "Belum masuk. Periksa koneksi internet, lalu coba lagi.",
+    signOut: "Keluar",
+    notSignedOut: "Belum keluar. Periksa koneksi internet, lalu coba lagi.",
+  },
+
+  /** For the first owner, or for an owner who lost the PIN. */
+  setup: {
+    title: "Atur PIN pemilik",
+    code: "Kode",
+    codeHint: "Kode ini hanya bisa dipakai satu kali.",
+    wrongCode: "Kode ini salah, sudah dipakai, atau sudah lewat 24 jam.",
+    /** The code works one time only, so a second try with it is not useful. */
+    noAnswer:
+      "Tidak ada jawaban dari server. PIN baru mungkin sudah tersimpan. Coba masuk dengan PIN itu.",
   },
 
   queue: {
@@ -61,7 +78,6 @@ export const text = {
     takeOneMore: (plate: string) =>
       `${plate} masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?`,
     yes: "Ya, kerjakan",
-    notSaved: "Belum tersimpan. Periksa koneksi internet, lalu coba lagi.",
   },
 
   jobForm: {

@@ -1,12 +1,18 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import type { JobState } from "../../shared/job.ts";
+import { isEasyPin, isPin } from "../../shared/pin.ts";
+import type { StaffRole } from "../../shared/staff.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 
 /** The word always stands beside the color, because a color alone is not information. */
 export function StatusWord({ status }: { readonly status: JobState }): JSX.Element {
   return <span class={`status-word ${status}`}>{text.status[status]}</span>;
+}
+
+export function rolesOf({ roles }: { readonly roles: readonly StaffRole[] }): string {
+  return roles.map((role) => text.roles[role]).join(", ");
 }
 
 interface FieldProps {
@@ -35,6 +41,40 @@ export function Field({ label, error, hint, children }: FieldProps): JSX.Element
       </p>
     </div>
   );
+}
+
+interface NewPinFieldProps {
+  readonly error: string | undefined;
+  readonly hint?: string;
+  readonly isSaving?: boolean;
+}
+
+/** The owner sees the digits, because the owner tells them to the staff member. */
+export function NewPinField({ error, hint, isSaving = false }: NewPinFieldProps): JSX.Element {
+  return (
+    <Field label={text.staff.pin} error={error} hint={hint}>
+      {(attributes) => (
+        <input
+          {...attributes}
+          name="pin"
+          inputMode="numeric"
+          maxLength={6}
+          readOnly={isSaving}
+          autocomplete="off"
+        />
+      )}
+    </Field>
+  );
+}
+
+export function findPinError(pin: string): string | undefined {
+  if (!isPin(pin)) return text.staff.pinLength;
+  return isEasyPin(pin) ? text.staff.pinTooEasy : undefined;
+}
+
+/** On a small screen, a message below a form is possibly below the end of the screen. */
+export function showWholeMessage(message: HTMLElement | null): void {
+  message?.scrollIntoView({ block: "center" });
 }
 
 interface QuestionProps {

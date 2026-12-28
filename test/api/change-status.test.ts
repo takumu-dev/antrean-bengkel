@@ -1,9 +1,9 @@
 import { applyD1Migrations, reset } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import addSampleData from "../../sample-data/shop.sql?raw";
 import { readJobs } from "../../src/pages/api.ts";
 import { statusChanges, type StatusChange } from "../../src/shared/job.ts";
+import { fetchAs, prepareShop, type StaffId } from "./requests.ts";
 
 // These numbers are in the sample data. All its jobs wait.
 const owner = 1;
@@ -12,12 +12,8 @@ const agus = 3;
 const joko = 4;
 const rian = 5;
 
-function send(address: string, body: string, staffId: number | string | undefined) {
-  return exports.default.fetch(`https://queue.test${address}`, {
-    method: "POST",
-    headers: staffId === undefined ? {} : { "Staff-Id": staffId.toString() },
-    body,
-  });
+function send(address: string, body: string, staffId: StaffId): Promise<Response> {
+  return fetchAs(staffId, address, { method: "POST", body });
 }
 
 interface ChangeInput {
@@ -29,7 +25,7 @@ interface ChangeInput {
 function change(
   jobId: number,
   newChange: StatusChange,
-  staffId: number,
+  staffId: StaffId,
   input: ChangeInput,
 ): Promise<Response> {
   const body = { requestNumber: crypto.randomUUID(), change: newChange, ...input };
@@ -40,7 +36,7 @@ function change(
 async function changeAll(
   jobId: number,
   firstVersion: number,
-  steps: readonly (readonly [change: StatusChange, staffId: number])[],
+  steps: readonly (readonly [change: StatusChange, staffId: StaffId])[],
 ): Promise<void> {
   for (const [index, [newChange, staffId]] of steps.entries()) {
     const input = { version: firstVersion + index, acceptsOneMore: true };
@@ -49,17 +45,17 @@ async function changeAll(
 }
 
 /** Agus gets job 1, then job 3. The other jobs have other named mechanics. */
-async function take(staffId: number): Promise<void> {
+async function take(staffId: StaffId): Promise<void> {
   const body = JSON.stringify({ requestNumber: crypto.randomUUID(), acceptsOneMore: true });
   expect((await send("/api/jobs/take-next", body, staffId)).status).toBe(200);
 }
 
 function fetchJob(jobId: number | string): Promise<Response> {
-  return exports.default.fetch(`https://queue.test/api/jobs/${jobId.toString()}`);
+  return fetchAs(owner, `/api/jobs/${jobId.toString()}`);
 }
 
 async function fetchOpenJobs() {
-  const response = await exports.default.fetch("https://queue.test/api/jobs");
+  const response = await fetchAs(owner, "/api/jobs");
   const jobs = readJobs(await response.json());
   if (jobs === undefined) throw new Error("The server sent no list of jobs");
   return jobs;
@@ -81,10 +77,7 @@ async function readTimes(jobId: number): Promise<object | null> {
     .first();
 }
 
-beforeEach(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-  await env.DB.exec(addSampleData);
-});
+beforeEach(prepareShop);
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -155,7 +148,7 @@ test("a job that comes back from waiting for parts does not go into the queue ag
 });
 
 test("the server refuses each change that the table of section 5.1 does not permit", async () => {
-  const everyone = [owner, frontDesk, agus, joko, rian];
+  const everyone = [owner, frontDesk, agus, joko, rian] as const;
   /** The steps to each status, and the people who can do each change after them. Agus has the job. */
   const cases = [
     { steps: [], permitted: {} },
@@ -193,8 +186,7 @@ test("the server refuses each change that the table of section 5.1 does not perm
   for (const { steps, permitted } of cases) {
     const [taken, ...laterSteps] = steps;
     await reset();
-    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-    await env.DB.exec(addSampleData);
+    await prepareShop();
     if (taken !== undefined) await take(agus);
     await changeAll(1, 2, laterSteps);
     const before = await (await fetchJob(1)).json();
@@ -410,14 +402,6 @@ test("each change adds one to the version, and the list has it too", async () =>
   expect((await fetchOpenJobs()).map(({ version }) => version)).toEqual([3, 1, 1, 1, 1, 1]);
 });
 
-test.each([99, "", undefined])("the unknown staff member %j cannot change a job", async (id) => {
-  await take(agus);
-  const body = JSON.stringify({ requestNumber: crypto.randomUUID(), change: "ready", version: 2 });
-
-  expect((await send("/api/jobs/1/changes", body, id)).status).toBe(403);
-  expect(await readChanges(1)).toHaveLength(2);
-});
-
 const requestNumber = "11111111-1111-4111-8111-111111111111";
 
 test.each([
@@ -460,12 +444,18 @@ test("the addresses of a job accept only their own methods", async () => {
 test("jobs of an older database get the version that their history gives", async () => {
   await reset();
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 3));
-  await env.DB.exec(addSampleData);
   await env.DB.exec(
-    "UPDATE job SET status = 'in_repair', repair_mechanic_id = 3 WHERE id = 1; INSERT INTO job_event (job_id, staff_id, time, change, request_number) VALUES (1, 3, '2026-12-16T07:10:00.000Z', 'in_repair', 'sample-7')",
+    "INSERT INTO staff (id, name, roles) VALUES (2, 'Dewi', '[\"front_desk\"]'), (3, 'Agus', '[\"mechanic\"]')",
+  );
+  await env.DB.exec(
+    "INSERT INTO job (id, plate, customer_name, problem, status, created_time, repair_mechanic_id) VALUES (1, 'B1234XYZ', 'Pak Yanto', 'Servis rutin', 'in_repair', '2026-12-16T05:10:00.000Z', 3)",
+  );
+  await env.DB.exec(
+    "INSERT INTO job_event (id, job_id, staff_id, time, change, request_number) VALUES (1, 1, 2, '2026-12-16T05:10:00.000Z', 'added', 'sample-1'), (7, 1, 3, '2026-12-16T07:10:00.000Z', 'in_repair', 'sample-7')",
   );
 
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  // The sample data gives a PIN to the people of the older database, and adds the other jobs.
+  await prepareShop();
 
   expect((await fetchOpenJobs()).map(({ version }) => version)).toEqual([2, 1, 1, 1, 1, 1]);
   const job = await (await fetchJob(1)).json();

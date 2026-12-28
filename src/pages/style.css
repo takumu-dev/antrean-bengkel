@@ -484,7 +484,8 @@ h1.plate {
   width: 100%;
 }
 
-.sample-note {
+/* The person on this phone, or the note of the sample screens */
+.top-row {
   position: sticky;
   z-index: 1;
   top: 0;
@@ -494,32 +495,48 @@ h1.plate {
   gap: 1rem;
   min-height: 3rem;
   padding: 0 1rem;
-  background: #fde68a;
-  color: #1b1f24;
+  background: #1b1f24;
+  color: #fff;
   font-size: 0.9375rem;
 }
 
-.sample-note a {
+.top-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-row button {
+  flex: none;
+  width: auto;
+  min-height: 3rem;
+  margin: 0;
+  padding: 0 0.5rem;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 1rem;
+}
+
+.top-row button:disabled {
+  color: #d1d5db;
+}
+
+.top-row.sample {
+  background: #fde68a;
+  color: #1b1f24;
+}
+
+.top-row.sample > span {
+  white-space: normal;
+}
+
+.top-row a {
   display: flex;
   flex: none;
   align-items: center;
   min-height: 3rem;
   color: inherit;
-  font-weight: 700;
-}
-
-.sample-note label {
-  flex: none;
-  margin: 0;
-}
-
-.sample-note select {
-  min-width: 0;
-  min-height: 3rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 1rem;
   font-weight: 700;
 }
 

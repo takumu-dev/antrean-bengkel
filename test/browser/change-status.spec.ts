@@ -1,6 +1,5 @@
 import {
   expect,
-  test,
   type APIRequestContext,
   type Locator,
   type Page,
@@ -18,9 +17,9 @@ import {
 import { formatPlate } from "../../src/shared/plate.ts";
 import { readJob, readJobs } from "../../src/pages/api.ts";
 import { findProblems } from "./find-problems.ts";
+import { newPhone, signIn, test, type Name } from "./phone.ts";
 import { tap } from "./tap.ts";
 
-const dewi = 2;
 const agus = { id: 3, name: "Agus" };
 const joko = { id: 4, name: "Joko" };
 const buttonNames = {
@@ -39,27 +38,21 @@ function card(page: Page, job: Pick<StaffJob, "plate">) {
   return page.getByRole("article", { name: formatPlate(job.plate) });
 }
 
-async function openPage(page: Page, address: string, person = "Joko · Mekanik"): Promise<void> {
+async function openPage(page: Page, address: string, person: Name = "Joko"): Promise<void> {
+  await signIn(page, person);
   await page.goto("/");
-  await page.getByLabel("Coba sebagai").selectOption(person);
   await page.goto(`/${address}`);
 }
 
-async function openMyWork(page: Page, person?: string): Promise<void> {
+async function openMyWork(page: Page, person?: Name): Promise<void> {
   await openPage(page, "#/my-work", person);
   await expect(page.getByRole("heading", { level: 1, name: "Pekerjaan saya" })).toBeVisible();
 }
 
 // The tests with the real server share one database. Here they use only the jobs of Joko.
 
-async function send(
-  request: APIRequestContext,
-  address: string,
-  staffId: number,
-  data: object,
-): Promise<StaffJob> {
+async function send(request: APIRequestContext, address: string, data: object): Promise<StaffJob> {
   const response = await request.post(address, {
-    headers: { "Staff-Id": staffId.toString() },
     data: { requestNumber: crypto.randomUUID(), acceptsOneMore: true, ...data },
   });
   expect(response.ok()).toBe(true);
@@ -74,10 +67,9 @@ function change(
   request: APIRequestContext,
   { id, version }: StaffJob,
   newChange: StatusChange,
-  staffId = dewi,
 ): Promise<StaffJob> {
   const address = `/api/jobs/${id.toString()}/changes`;
-  return send(request, address, staffId, { change: newChange, version });
+  return send(request, address, { change: newChange, version });
 }
 
 async function fetchOpenJobs(request: APIRequestContext): Promise<readonly QueueJob[]> {
@@ -112,19 +104,21 @@ async function giveJobsToJoko(
     if (current.status === "in_repair") current = await change(request, current, "ready");
     await change(request, current, "collected");
   }
+  const phoneOfJoko = await newPhone("Joko");
   const jobs: StaffJob[] = [];
   for (let index = 0; index < count; index += 1) {
     // The other tests must have the same number of waiting jobs as before.
     lastPlateNumber += 1;
-    await send(request, "/api/jobs", dewi, {
+    await send(request, "/api/jobs", {
       plate: `H${lastPlateNumber.toString()}ST`,
       customerName: "Bu Tuti",
       problem: "Ganti oli",
       earlierRequestNumbers: [],
       acceptsSecondJob: true,
     });
-    jobs.push(await send(request, "/api/jobs/take-next", joko.id, {}));
+    jobs.push(await send(phoneOfJoko, "/api/jobs/take-next", {}));
   }
+  await phoneOfJoko.dispose();
   return jobs;
 }
 
@@ -156,15 +150,15 @@ for (const { change: newChange, before, status } of doubleTaps) {
   for (const screen of ["Pekerjaan saya", "the job page"] as const) {
     test(`two fast taps on "${buttonNames[newChange]}" on ${screen} make one change of one job`, async ({
       page,
-      request,
+      phoneOfDewi,
     }) => {
-      const [first, second] = await giveJobsToJoko(request, 2);
+      const [first, second] = await giveJobsToJoko(phoneOfDewi, 2);
       if (first === undefined || second === undefined) throw new Error("Joko needs two jobs");
       let job = first;
-      for (const step of before) job = await change(request, job, step);
+      for (const step of before) job = await change(phoneOfDewi, job, step);
       // With a different job in repair, "Lanjut kerjakan" first asks a question.
       const other =
-        newChange === "in_repair" ? await change(request, second, "waiting_for_parts") : second;
+        newChange === "in_repair" ? await change(phoneOfDewi, second, "waiting_for_parts") : second;
       const isMyWork = screen === "Pekerjaan saya";
       await openPage(page, isMyWork ? "#/my-work" : `#/job/${job.id.toString()}`);
       const place = isMyWork ? card(page, job) : page.getByRole("main");
@@ -172,14 +166,14 @@ for (const { change: newChange, before, status } of doubleTaps) {
       await tapTwoTimes(statusButton(place, newChange));
 
       await expect
-        .poll(async () => (await fetchJob(request, job)).version)
+        .poll(async () => (await fetchJob(phoneOfDewi, job)).version)
         .toBeGreaterThan(job.version);
       // A wrong second change needs some time to come to the server.
       await page.waitForTimeout(300);
-      const changed = await fetchJob(request, job);
+      const changed = await fetchJob(phoneOfDewi, job);
       expect(changed).toMatchObject({ status, version: job.version + 1 });
       expect(changed.history.at(-1)).toMatchObject({ change: newChange, staffName: "Joko" });
-      expect(await fetchJob(request, second)).toMatchObject({
+      expect(await fetchJob(phoneOfDewi, second)).toMatchObject({
         status: other.status,
         version: other.version,
       });
@@ -189,29 +183,29 @@ for (const { change: newChange, before, status } of doubleTaps) {
 
 test("two fast taps by the front desk do not make a job ready and also collected", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
-  const [job] = await giveJobsToJoko(request, 1);
+  const [job] = await giveJobsToJoko(phoneOfDewi, 1);
   if (job === undefined) throw new Error("Joko needs a job");
-  await openPage(page, `#/job/${job.id.toString()}`, "Dewi · Meja depan");
+  await openPage(page, `#/job/${job.id.toString()}`, "Dewi");
 
   await tapTwoTimes(statusButton(page, "ready"));
   await expect(page.getByRole("status")).toHaveText("Siap diambil");
   await page.waitForTimeout(300);
-  expect(await fetchJob(request, job)).toMatchObject({ status: "ready" });
+  expect(await fetchJob(phoneOfDewi, job)).toMatchObject({ status: "ready" });
 
   await tapTwoTimes(statusButton(page, "collected"));
   await expect(page.getByRole("status")).toHaveText("Sudah diambil");
-  expect((await fetchJob(request, job)).history).toHaveLength(4);
+  expect((await fetchJob(phoneOfDewi, job)).history).toHaveLength(4);
 });
 
 test("two fast taps on a card of the queue open the job, and change nothing", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
-  const [job] = await giveJobsToJoko(request, 1);
+  const [job] = await giveJobsToJoko(phoneOfDewi, 1);
   if (job === undefined) throw new Error("Joko needs a job");
-  await openPage(page, "#/", "Dewi · Meja depan");
+  await openPage(page, "#/", "Dewi");
   const link = page.getByRole("link", { name: formatPlate(job.plate) });
   await link.click({ trial: true });
   // The status button must be at the place of the second tap.
@@ -221,7 +215,7 @@ test("two fast taps on a card of the queue open the job, and change nothing", as
 
   await expect(statusButton(page, "ready")).toBeVisible();
   await page.waitForTimeout(300);
-  expect(await fetchJob(request, job)).toMatchObject({ status: "in_repair" });
+  expect(await fetchJob(phoneOfDewi, job)).toMatchObject({ status: "in_repair" });
 });
 
 test("two fast taps on a card open the job, also if the answer of the server is slow", async ({
@@ -232,7 +226,7 @@ test("two fast taps on a card open the job, also if the answer of the server is 
     await page.waitForTimeout(500);
     await route.fallback();
   });
-  await openPage(page, "#/", "Dewi · Meja depan");
+  await openPage(page, "#/", "Dewi");
   // "Kembali" must be at the place of the second tap.
   await page.addStyleTag({ content: "a.card, .back { position: fixed; inset: 0; z-index: 9 }" });
 
@@ -245,13 +239,13 @@ test("two fast taps on a card open the job, also if the answer of the server is 
 
 test("a change shows on a second phone in 12 seconds, and a collected job leaves the queue", async ({
   browser,
-  request,
+  phoneOfDewi,
 }) => {
-  const [job] = await giveJobsToJoko(request, 1);
+  const [job] = await giveJobsToJoko(phoneOfDewi, 1);
   if (job === undefined) throw new Error("Joko needs a job");
   const mechanic = await (await browser.newContext()).newPage();
   const frontDesk = await (await browser.newContext()).newPage();
-  await openPage(frontDesk, "#/", "Dewi · Meja depan");
+  await openPage(frontDesk, "#/", "Dewi");
   await openMyWork(mechanic);
 
   await statusButton(card(mechanic, job), "ready").click();
@@ -279,9 +273,9 @@ test("a change shows on a second phone in 12 seconds, and a collected job leaves
 
 test("a mechanic undoes a ready job also after the page was closed, and the history shows it", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
-  const [job] = await giveJobsToJoko(request, 1);
+  const [job] = await giveJobsToJoko(phoneOfDewi, 1);
   if (job === undefined) throw new Error("Joko needs a job");
   await openMyWork(page);
   await statusButton(card(page, job), "ready").click();
@@ -485,6 +479,7 @@ test("a closed job is not on the page any more when the page opens again", async
   await useServer(page, server);
   await page.clock.install();
   await openMyWork(page);
+  await expect(card(page, job)).toBeVisible();
   server.jobs = [];
   server.closed = [{ ...job, status: "collected", version: 3 }];
   await page.clock.runFor(10_000);
@@ -607,11 +602,6 @@ test("an undo of a job that is collected says so, and the card has no button any
   await expect(card(page, job)).toContainText("Sudah diambil");
   await expect(card(page, job).getByRole("button")).toHaveCount(0);
 
-  // It is only for the person who pressed the button, and only for a short time.
-  await page.getByLabel("Coba sebagai").selectOption("Agus · Mekanik");
-  await expect(message).toBeHidden();
-  await page.getByLabel("Coba sebagai").selectOption("Joko · Mekanik");
-  await expect(message).toBeVisible();
   await page.clock.runFor(10_000);
   await expect(message).toBeHidden();
 });
@@ -884,7 +874,7 @@ test("the page of a job follows the changes of other people", async ({ page }) =
   const server: Server = { jobs: [job] };
   await useServer(page, server);
   await page.clock.install();
-  await openPage(page, "#/job/1", "Dewi · Meja depan");
+  await openPage(page, "#/job/1", "Dewi");
   await expect(statusButton(page, "collected")).toBeVisible();
 
   server.jobs = [];
@@ -970,8 +960,8 @@ test("the cards and the page of a job are easy to read and to tap on a small pho
   }
 });
 
-test("the pause of 1 second ends, and then the next tap works", async ({ page, request }) => {
-  const [job] = await giveJobsToJoko(request, 1);
+test("the pause of 1 second ends, and then the next tap works", async ({ page, phoneOfDewi }) => {
+  const [job] = await giveJobsToJoko(phoneOfDewi, 1);
   if (job === undefined) throw new Error("Joko needs a job");
   await openMyWork(page);
   const button = statusButton(card(page, job), "ready");
@@ -986,7 +976,7 @@ test("the pause of 1 second ends, and then the next tap works", async ({ page, r
   await tap(undo);
   await page.clock.runFor(99);
   await expect(undo).toBeVisible();
-  expect(await fetchJob(request, job)).toMatchObject({ status: "ready" });
+  expect(await fetchJob(phoneOfDewi, job)).toMatchObject({ status: "ready" });
 
   await page.clock.runFor(1);
   await tap(undo);
