@@ -322,6 +322,17 @@ test("a server that does not answer counts as a failed connection", async ({ pag
   await expect(formButton(page)).toBeEnabled();
 });
 
+test("a small phone shows the whole message that the job is not saved", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openForm(page);
+  // The note about an unusual plate makes the form longer.
+  await fillForm(page, "9999999");
+  const request = await saveSlowly(page);
+  await request.abort();
+
+  await expect(page.getByText("belum tersimpan")).toBeInViewport({ ratio: 1 });
+});
+
 test("all states of the pages are easy to read and to tap on a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.clock.install();

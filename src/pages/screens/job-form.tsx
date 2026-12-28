@@ -57,7 +57,7 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
         onSubmit={(input) => void add(input, false)}
       />
       {state.step === "not_saved" && (
-        <p class="error" role="alert">
+        <p ref={showWholeMessage} class="error" role="alert">
           {text.jobForm.notSaved}
         </p>
       )}
@@ -76,6 +76,11 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
       )}
     </>
   );
+}
+
+/** On a small screen, the message is below the button and thus below the end of the screen. */
+function showWholeMessage(message: HTMLElement | null): void {
+  message?.scrollIntoView({ block: "center" });
 }
 
 interface CorrectJobProps {
