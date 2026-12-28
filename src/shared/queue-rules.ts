@@ -8,7 +8,8 @@ export interface Place {
   readonly namedMechanic: { readonly id: number } | null;
 }
 
-interface Repair {
+/** The part of a job that says who works on it. */
+export interface Work {
   readonly status: JobState;
   readonly repairMechanic: { readonly id: number } | null;
 }
@@ -28,7 +29,7 @@ export function numberInFront(job: Place, jobs: readonly Place[]): number | null
 }
 
 /** The job that this mechanic does now. A job that waits for parts is not one, because they are free. */
-export function jobInRepairOf<Job extends Repair>(
+export function jobInRepairOf<Job extends Work>(
   mechanicId: number,
   jobs: readonly Job[],
 ): Job | undefined {

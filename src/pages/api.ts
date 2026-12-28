@@ -1,4 +1,15 @@
-import { isOpenState, type NewJob, type QueueJob, type TakeNextRequest } from "../shared/job.ts";
+import {
+  isHistoryChange,
+  isJobState,
+  isOpenState,
+  type JobEvent,
+  type JobWithHistory,
+  type NewJob,
+  type QueueJob,
+  type StaffJob,
+  type StatusChangeRequest,
+  type TakeNextRequest,
+} from "../shared/job.ts";
 import { isStaffRole, staffIdHeader, type StaffMember, type StaffName } from "../shared/staff.ts";
 
 /** On a weak connection a request can stay open for minutes. Then it counts as failed. */
@@ -7,6 +18,12 @@ const longestWaitMs = 15_000;
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
 export async function fetchJobs(): Promise<readonly QueueJob[] | undefined> {
   return readJobs((await send("/api/jobs"))?.body);
+}
+
+/** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
+export async function fetchJob(jobId: number): Promise<JobWithHistory | "unknown" | undefined> {
+  const answer = await send(`/api/jobs/${jobId.toString()}`);
+  return answer?.status === 404 ? "unknown" : readJob(answer?.body);
 }
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
@@ -59,6 +76,33 @@ export async function takeNextJob(
   return { outcome: "not_saved" };
 }
 
+export type ChangeStatusResult =
+  /** "job_changed": another person changed the job first, and this is the new data. */
+  | { readonly outcome: "changed" | "job_changed"; readonly job: JobWithHistory }
+  | { readonly outcome: "has_job_in_repair"; readonly job: QueueJob }
+  | { readonly outcome: "not_saved" };
+
+/** The status is changed only if the server says so. */
+export async function changeStatus(
+  jobId: number,
+  input: StatusChangeRequest,
+  staffId: number,
+): Promise<ChangeStatusResult> {
+  const answer = await sendChange(`/api/jobs/${jobId.toString()}/changes`, input, staffId);
+  if (answer?.status === 200) {
+    const job = readJob(answer.body);
+    if (job !== undefined) return { outcome: "changed", job };
+  }
+  if (answer?.status === 409) {
+    const job = readProperty(answer.body, "job");
+    const hasJobInRepair = readProperty(answer.body, "error") === "has_job_in_repair";
+    if (hasJobInRepair && isQueueJob(job)) return { outcome: "has_job_in_repair", job };
+    const newJob = readJob(job);
+    if (!hasJobInRepair && newJob !== undefined) return { outcome: "job_changed", job: newJob };
+  }
+  return { outcome: "not_saved" };
+}
+
 interface Answer {
   readonly status: number;
   readonly body: unknown;
@@ -66,7 +110,7 @@ interface Answer {
 
 function sendChange(
   address: string,
-  input: NewJob | TakeNextRequest,
+  input: NewJob | TakeNextRequest | StatusChangeRequest,
   staffId: number,
 ): Promise<Answer | undefined> {
   return send(address, {
@@ -96,16 +140,39 @@ export function readJobs(body: unknown): readonly QueueJob[] | undefined {
   return Array.isArray(jobs) && jobs.every(isQueueJob) ? jobs : undefined;
 }
 
+/** Returns `undefined` if the answer has no correct job. */
+export function readJob(body: unknown): JobWithHistory | undefined {
+  return isJobWithHistory(body) ? body : undefined;
+}
+
+function isJobWithHistory(value: unknown): value is JobWithHistory {
+  const history = readProperty(value, "history");
+  return isStaffJob(value) && Array.isArray(history) && history.every(isJobEvent);
+}
+
+function isJobEvent(value: unknown): value is JobEvent {
+  return (
+    typeof readProperty(value, "time") === "string" &&
+    typeof readProperty(value, "staffName") === "string" &&
+    isHistoryChange(readProperty(value, "change"))
+  );
+}
+
 function isQueueJob(value: unknown): value is QueueJob {
+  return isStaffJob(value) && isOpenState(value.status);
+}
+
+function isStaffJob(value: unknown): value is StaffJob {
   const customerName = readProperty(value, "customerName");
   return (
     typeof readProperty(value, "id") === "number" &&
     typeof readProperty(value, "plate") === "string" &&
     (typeof customerName === "string" || customerName === null) &&
     typeof readProperty(value, "problem") === "string" &&
-    isOpenState(readProperty(value, "status")) &&
+    isJobState(readProperty(value, "status")) &&
     isStaffNameOrNull(readProperty(value, "namedMechanic")) &&
-    isStaffNameOrNull(readProperty(value, "repairMechanic"))
+    isStaffNameOrNull(readProperty(value, "repairMechanic")) &&
+    typeof readProperty(value, "version") === "number"
   );
 }
 

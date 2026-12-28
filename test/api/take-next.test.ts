@@ -70,6 +70,7 @@ test("a mechanic gets the oldest job, and all people see it", async () => {
     status: "in_repair",
     namedMechanic: null,
     repairMechanic: { id: rian, name: "Rian" },
+    version: 2,
   };
   expect(await response.json()).toEqual(job);
   expect((await fetchJobs())[0]).toEqual(job);

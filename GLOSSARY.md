@@ -27,7 +27,8 @@ status.
 
 **Closed job**: A job that is collected or cancelled.
 
-**Completed job**: A job that reached "ready" and is not cancelled.
+**Completed job**: A job that is ready or collected. A job that goes back to an
+earlier status is not completed any more.
 
 **Job history**: The list of changes to a job: who, what and when.
 

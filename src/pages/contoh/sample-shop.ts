@@ -1,6 +1,7 @@
-import { isOpenState, type JobState } from "../../shared/job.ts";
+import { isOpenState, type JobState, type StatusChange } from "../../shared/job.ts";
 import { jobsToTake } from "../../shared/queue-rules.ts";
 import type { StaffName } from "../../shared/staff.ts";
+import { statusAfter } from "../../shared/status-rules.ts";
 import type { Job, JobEvent, JobInput } from "../screens/job.ts";
 import type { Correction } from "../screens/job-form.tsx";
 import type { DayReport } from "../screens/report.tsx";
@@ -57,6 +58,19 @@ export function changeStatus(
   staffName: string,
 ): SampleShop {
   return changeJob(shop, jobId, (job) => setStatus(job, status, staffName));
+}
+
+/** One of the normal changes. An undo has its own name in the history. */
+export function makeChange(
+  shop: SampleShop,
+  jobId: number,
+  change: StatusChange,
+  staffName: string,
+): SampleShop {
+  return changeJob(shop, jobId, (job) => ({
+    ...setStatus(job, statusAfter(change), staffName),
+    history: [...job.history, event(change, staffName)],
+  }));
 }
 
 export function correctJob(

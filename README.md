@@ -5,10 +5,12 @@ a motorcycle repair shop. Staff see the same list on all their devices, and
 customers see when their motorcycle is ready.
 
 The project is at its start, and there is no release yet. Now the front desk can
-add a motorcycle, and a mechanic can take the next one. The queue shows each
-change on all open pages, and each waiting motorcycle shows the number in front.
-There is no sign-in yet: the list at the top selects a sample staff member. A
-second page shows all screens of version 1 with sample data.
+add a motorcycle, and a mechanic can take the next one and change its status
+until the customer collects it. A mechanic can undo "ready". The page of a
+motorcycle shows its history. The queue shows each change on all open pages, and
+each waiting motorcycle shows the number in front. There is no sign-in yet: the
+list at the top selects a sample staff member. A second page shows all screens
+of version 1 with sample data.
 
 ## Start the app
 

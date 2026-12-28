@@ -74,6 +74,8 @@ p > .status-word {
 }
 
 .plate {
+  /* A plate can have 12 wide letters. */
+  overflow-wrap: anywhere;
   font-size: 1.75rem;
   font-weight: 700;
   line-height: 1.2;
@@ -173,8 +175,25 @@ button:disabled {
   font-size: 1.25rem;
 }
 
-.card button {
+/* It has the space of two buttons, so that a card has the same height in each status. */
+.card > .actions {
+  min-height: 8rem;
+}
+
+.card > .actions > button {
   margin: 0.5rem 0 0;
+}
+
+/* The cards below must not move when the button goes away, because no job waits. */
+.take-next {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 7.75rem;
+}
+
+.take-next > * {
+  margin: 0;
 }
 
 /* About 25 motorcycles a day: many cards must fit on a phone. */
@@ -518,13 +537,28 @@ h1.plate {
   bottom: 0;
 }
 
-.connection-lost {
+.message {
   margin: 0;
   padding: 0.75rem 1rem;
   background: #b91c1c;
   color: #fff;
   font-weight: 600;
   text-align: center;
+}
+
+/*
+ * On "Pekerjaan saya", a message must not change the height of the page. If it did, the browser could
+ * move the cards when the message goes away. The page has an empty space at its end for the messages.
+ */
+.fixed-cards .messages {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+}
+
+.fixed-cards main {
+  padding-bottom: 9.5rem;
 }
 
 nav {

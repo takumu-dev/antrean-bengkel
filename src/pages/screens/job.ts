@@ -1,11 +1,10 @@
-import type { JobState } from "../../shared/job.ts";
+import type { HistoryChange, JobState } from "../../shared/job.ts";
 import type { StaffName } from "../../shared/staff.ts";
 
 export interface JobEvent {
   readonly time: Date;
   readonly staffName: string;
-  /** A new state, or a different change. */
-  readonly change: JobState | "added" | "corrected";
+  readonly change: HistoryChange;
 }
 
 /** The data that a person types for a job. */
@@ -28,3 +27,6 @@ export interface Job extends Omit<JobInput, "customerName"> {
   /** The oldest event is first. */
   readonly history: readonly JobEvent[];
 }
+
+/** The job that the mechanic still has in repair, if the app must ask about it first. */
+export type JobToAskAbout = Pick<Job, "plate"> | undefined;

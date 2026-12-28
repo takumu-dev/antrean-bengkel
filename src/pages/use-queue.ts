@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import type { QueueJob } from "../shared/job.ts";
+import { isOpenState, type QueueJob, type StaffJob } from "../shared/job.ts";
 import { fetchJobs } from "./api.ts";
 import { startRegularUpdates } from "./regular-updates.ts";
 
@@ -9,7 +9,8 @@ export const updateIntervalMs = 10_000;
 const failuresOfLostConnection = 2;
 
 interface QueueData {
-  readonly jobs: readonly QueueJob[];
+  /** The open jobs, and the closed jobs that the page knows from other answers of the server. */
+  readonly jobs: readonly StaffJob[];
   readonly updateTime: Date;
 }
 
@@ -18,7 +19,7 @@ export interface LiveQueue {
   readonly data: QueueData | undefined;
   readonly isConnectionLost: boolean;
   /** Shows a saved job immediately, and not only after the next update. */
-  readonly showSavedJob: (job: QueueJob) => void;
+  readonly showSavedJob: (job: StaffJob) => void;
   /** Shows the list that came with a different answer of the server. */
   readonly showJobs: (jobs: readonly QueueJob[]) => void;
 }
@@ -42,21 +43,22 @@ export function useQueue(): LiveQueue {
     }
     firstUsefulRequestRef.current = request;
     setFailures(0);
-    setData({ jobs, updateTime: new Date() });
+    setData((old) => ({ jobs: addClosedJobs(jobs, old), updateTime: new Date() }));
   }, []);
 
   useEffect(() => startRegularUpdates(() => void update(), updateIntervalMs), [update]);
 
   const showSavedJob = useCallback(
-    (job: QueueJob) => {
+    (job: StaffJob) => {
       firstUsefulRequestRef.current = newestRequestRef.current + 1;
-      setData(
-        (old) =>
-          old && {
-            ...old,
-            jobs: [...old.jobs.filter(({ id }) => id !== job.id), job].sort((a, b) => a.id - b.id),
-          },
-      );
+      setData((old) => {
+        if (old === undefined) return undefined;
+        const others = old.jobs.filter(({ id }) => id !== job.id);
+        const oldJob = old.jobs.find(({ id }) => id === job.id);
+        // The answer to a request that comes again is older than a change after the first try.
+        const newestJob = oldJob !== undefined && oldJob.version > job.version ? oldJob : job;
+        return { ...old, jobs: [...others, newestJob].sort((a, b) => a.id - b.id) };
+      });
       void update();
     },
     [update],
@@ -65,8 +67,19 @@ export function useQueue(): LiveQueue {
   const showJobs = useCallback((jobs: readonly QueueJob[]) => {
     firstUsefulRequestRef.current = newestRequestRef.current + 1;
     setFailures(0);
-    setData({ jobs, updateTime: new Date() });
+    setData((old) => ({ jobs: addClosedJobs(jobs, old), updateTime: new Date() }));
   }, []);
 
   return { data, isConnectionLost: failures >= failuresOfLostConnection, showSavedJob, showJobs };
+}
+
+/** The list of the server has only open jobs, but "Pekerjaan saya" still shows a closed one. */
+function addClosedJobs(
+  openJobs: readonly QueueJob[],
+  old: QueueData | undefined,
+): readonly StaffJob[] {
+  const closedJobs = (old?.jobs ?? []).filter(
+    ({ id, status }) => !isOpenState(status) && !openJobs.some((job) => job.id === id),
+  );
+  return closedJobs.length === 0 ? openJobs : [...openJobs, ...closedJobs];
 }

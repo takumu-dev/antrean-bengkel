@@ -1,38 +1,55 @@
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
-import { isOpenState, type JobState } from "../../shared/job.ts";
+import { useEffect, useState } from "preact/hooks";
+import { isOpenState, type StatusChange } from "../../shared/job.ts";
 import { formatPlate } from "../../shared/plate.ts";
-import { numberInFront } from "../../shared/queue-rules.ts";
+import { numberInFront, type Place } from "../../shared/queue-rules.ts";
+import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 import type { Job, JobEvent } from "./job.ts";
 import { Question, StatusWord } from "./parts.tsx";
 import { formatTime } from "./shop-time.ts";
-import { StatusButtons } from "./status-buttons.tsx";
+import { StatusButtons, type ChangeStatus } from "./status-buttons.tsx";
 
 /** The front desk can correct "collected" for this time. Then the job is final. */
 const correctionTimeMs = 24 * 60 * 60 * 1000;
 
 interface JobDetailProps {
-  readonly job: Job;
-  readonly jobs: readonly Job[];
+  readonly job: Omit<Job, "readyTime" | "closingTime">;
+  /** `undefined` if the page does not know the queue. */
+  readonly jobs: readonly Place[] | undefined;
+  /** The normal changes that this person can make. */
+  readonly changes: readonly StatusChange[];
+  /** The page saves a change. */
+  readonly isSaving?: boolean;
+  readonly onChangeStatus: ChangeStatus;
+  /** What only the front desk can do. */
+  readonly frontDesk?: FrontDeskProps | undefined;
+}
+
+interface FrontDeskProps {
+  readonly closingTime: Date | null;
   readonly now: Date;
-  readonly isFrontDesk: boolean;
-  /** The front desk, or the repair mechanic of this job. */
-  readonly canChangeStatus: boolean;
   readonly correctAddress: string;
   readonly qrCodeAddress: string;
-  readonly onChangeStatus: (status: JobState) => void;
+  readonly onCancel: () => void;
+  readonly onUndoCollection: () => void;
 }
 
 export function JobDetail(props: JobDetailProps): JSX.Element {
-  const { job, jobs, now, isFrontDesk, canChangeStatus, onChangeStatus } = props;
+  const { job, jobs, changes, isSaving = false, onChangeStatus, frontDesk } = props;
   const [asks, setAsks] = useState(false);
   const plate = formatPlate(job.plate);
-  const inFront = numberInFront(job, jobs);
+  const inFront = jobs === undefined ? null : numberInFront(job, jobs);
   const canUndoCollection =
     job.status === "collected" &&
-    job.closingTime !== null &&
-    now.getTime() - job.closingTime.getTime() < correctionTimeMs;
+    frontDesk !== undefined &&
+    frontDesk.closingTime !== null &&
+    frontDesk.now.getTime() - frontDesk.closingTime.getTime() < correctionTimeMs;
+
+  // The second of two fast taps on a card of the queue must not press a button of this page.
+  useEffect(() => {
+    ignoreTaps();
+  }, []);
 
   return (
     <>
@@ -42,9 +59,7 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         <StatusWord status={job.status} />
       </p>
       {inFront !== null && <p>{text.inFront(inFront)}</p>}
-      {canChangeStatus && (
-        <StatusButtons status={job.status} isFrontDesk={isFrontDesk} onChange={onChangeStatus} />
-      )}
+      <StatusButtons changes={changes} isDisabled={isSaving} onChange={onChangeStatus} />
 
       <dl class="data">
         <dt>{text.customerName}</dt>
@@ -57,12 +72,12 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         <dd>{job.repairMechanic?.name ?? text.job.nobodyYet}</dd>
       </dl>
 
-      {isFrontDesk && isOpenState(job.status) && (
+      {frontDesk !== undefined && isOpenState(job.status) && (
         <>
-          <a class="button second" href={props.qrCodeAddress}>
+          <a class="button second" href={frontDesk.qrCodeAddress}>
             {text.job.showQrCode}
           </a>
-          <a class="button second" href={props.correctAddress}>
+          <a class="button second" href={frontDesk.correctAddress}>
             {text.job.correct}
           </a>
           <button
@@ -76,14 +91,8 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
           </button>
         </>
       )}
-      {isFrontDesk && canUndoCollection && (
-        <button
-          type="button"
-          class="second"
-          onClick={() => {
-            onChangeStatus("ready");
-          }}
-        >
+      {canUndoCollection && (
+        <button type="button" class="second" onClick={frontDesk.onUndoCollection}>
           {text.job.backToReady}
         </button>
       )}
@@ -98,14 +107,14 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         ))}
       </ol>
 
-      {asks && (
+      {asks && frontDesk !== undefined && (
         <Question
           question={text.job.cancelQuestion(plate)}
           yes={text.job.yesCancel}
           no={text.job.noCancel}
           onYes={() => {
             setAsks(false);
-            onChangeStatus("cancelled");
+            frontDesk.onCancel();
           }}
           onNo={() => {
             setAsks(false);
@@ -119,5 +128,6 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
 function describe({ change }: JobEvent): string {
   if (change === "added") return text.job.added;
   if (change === "corrected") return text.job.corrected;
+  if (change === "ready_undone") return text.job.readyUndone;
   return text.status[change];
 }

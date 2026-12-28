@@ -8,6 +8,7 @@ const waiting = {
   status: "waiting",
   namedMechanic: null,
   repairMechanic: null,
+  version: 1,
 };
 const inRepair = {
   ...waiting,

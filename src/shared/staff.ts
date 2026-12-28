@@ -17,7 +17,7 @@ export function isStaffRole(value: unknown): value is StaffRole {
 }
 
 /** The owner can do all that the front desk can do. */
-export function canAddJobs({ roles }: StaffMember): boolean {
+export function isFrontDesk({ roles }: StaffMember): boolean {
   return roles.includes("front_desk") || roles.includes("owner");
 }
 

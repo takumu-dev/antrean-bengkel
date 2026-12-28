@@ -19,12 +19,13 @@ function waiting(id: number, plate: string, namedMechanic: QueueJob["namedMechan
     status: "waiting",
     namedMechanic,
     repairMechanic: null,
+    version: 1,
   };
   return job;
 }
 
 function takenBy(mechanic: typeof agus, job: QueueJob): QueueJob {
-  return { ...job, status: "in_repair", repairMechanic: mechanic };
+  return { ...job, status: "in_repair", repairMechanic: mechanic, version: job.version + 1 };
 }
 
 function takeButton(page: Page) {
@@ -91,14 +92,14 @@ test("a job that a mechanic takes shows on a second phone in 12 seconds", async 
   await takeButton(first).click();
 
   await expect(myJob(first, formatPlate(next.plate))).toContainText("Dikerjakan");
-  const inRepair = second.getByRole("region", { name: /^Dikerjakan \(/ }).getByRole("article");
+  const inRepair = second.getByRole("region", { name: /^Dikerjakan \(/ }).getByRole("link");
   await expect(inRepair.filter({ hasText: formatPlate(next.plate) })).toContainText(
     "Mekanik: Agus",
     { timeout: 12_000 },
   );
   // The numbers in front of the other jobs are correct without this job.
   await expect(
-    second.getByRole("region", { name: /^Menunggu \(/ }).getByRole("article"),
+    second.getByRole("region", { name: /^Menunggu \(/ }).getByRole("link"),
   ).toContainText(
     later.map((job) => {
       const count = numberInFront(job, later) ?? 0;
@@ -246,8 +247,10 @@ test("a taken job shows at once, also when the next update fails", async ({ page
   await takeButton(page).click();
 
   await expect(myJob(page, "B 1234 XYZ")).toBeVisible();
-  // The buttons for the status are not ready.
-  await expect(myJob(page, "B 1234 XYZ").getByRole("button")).toHaveCount(0);
+  await expect(myJob(page, "B 1234 XYZ").getByRole("button")).toHaveText([
+    "Selesai, siap diambil",
+    "Tunggu suku cadang",
+  ]);
 });
 
 test("without a connection the app says that nothing is saved, and tries the same request again", async ({
@@ -303,7 +306,7 @@ test("after a lost answer, the job comes with an update, and the next tap is a n
   // The failure does not come back when the job is no longer with this mechanic.
   server.jobs = [waiting(2, "AE3365JM")];
   await page.clock.runFor(10_000);
-  await expect(myJob(page, "B 1234 XYZ")).toBeHidden();
+  await expect(myJob(page, "B 1234 XYZ").getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("alert")).toBeHidden();
   await takeButton(page).click();
   await expect.poll(() => requests.length).toBe(2);
@@ -457,7 +460,7 @@ test("the queue shows the mechanics, and the number in front uses the named mech
   await page.route("/api/jobs", (route) => route.fulfill({ json: { jobs } }));
   await page.goto("/");
 
-  await expect(page.getByRole("article")).toContainText([
+  await expect(page.getByRole("region").getByRole("link")).toContainText([
     "Ganti oli · Mekanik: Rian",
     "Tidak ada motor di depan · Untuk Joko",
     "Tidak ada motor di depan",
