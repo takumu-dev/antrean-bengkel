@@ -1,0 +1,83 @@
+import type { ComponentChildren, JSX } from "preact";
+import { useEffect, useId, useRef } from "preact/hooks";
+import { text } from "../text.ts";
+import type { JobState } from "./job.ts";
+
+/** The word always stands beside the color, because a color alone is not information. */
+export function StatusWord({ status }: { readonly status: JobState }): JSX.Element {
+  return <span class={`status-word ${status}`}>{text.status[status]}</span>;
+}
+
+interface FieldProps {
+  readonly label: string;
+  readonly error?: string | undefined;
+  readonly hint?: string | undefined;
+  /** Gets the attributes that connect the input to its label and its error. */
+  readonly children: (attributes: FieldAttributes) => ComponentChildren;
+}
+
+interface FieldAttributes {
+  readonly id: string;
+  readonly "aria-describedby": string;
+  readonly "aria-invalid": boolean;
+}
+
+export function Field({ label, error, hint, children }: FieldProps): JSX.Element {
+  const id = useId();
+  const noteId = `${id}-note`;
+  return (
+    <div class="field">
+      <label for={id}>{label}</label>
+      {children({ id, "aria-describedby": noteId, "aria-invalid": error !== undefined })}
+      <p id={noteId} class={error === undefined ? "hint" : "error"}>
+        {error ?? hint}
+      </p>
+    </div>
+  );
+}
+
+interface QuestionProps {
+  readonly question: string;
+  readonly yes: string;
+  readonly no?: string;
+  readonly onYes: () => void;
+  readonly onNo: () => void;
+}
+
+/** Asks "Are you sure?" and blocks the page until the person answers. */
+export function Question({ question, yes, no = text.no, onYes, onNo }: QuestionProps): JSX.Element {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const questionId = useId();
+  useEffect(() => {
+    dialogRef.current?.showModal();
+  }, []);
+
+  return (
+    // The Escape key, and the "back" button of new phones, close the dialog without a click.
+    <dialog ref={dialogRef} aria-labelledby={questionId} onClose={onNo}>
+      <p id={questionId}>{question}</p>
+      <button type="button" onClick={onYes}>
+        {yes}
+      </button>
+      <button type="button" class="second" onClick={onNo}>
+        {no}
+      </button>
+    </dialog>
+  );
+}
+
+/** The text of an input in a form, without spaces at its ends. */
+export function readText(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Moves to the first input with an error, so that a person on a small screen sees it. */
+export function focusFirstError(form: HTMLFormElement, names: readonly string[]): void {
+  for (const element of form.elements) {
+    if (element instanceof HTMLElement && names.includes(element.getAttribute("name") ?? "")) {
+      element.focus();
+      return;
+    }
+  }
+}
