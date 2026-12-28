@@ -2,7 +2,7 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { QueueJob } from "../shared/job.ts";
 import { formatPlate } from "../shared/plate.ts";
-import { canAddJobs, canTakeJobs, type StaffMember } from "../shared/staff.ts";
+import { canTakeJobs, isFrontDesk, type StaffMember } from "../shared/staff.ts";
 import { saveNewJob } from "./api.ts";
 import { ignoreTaps } from "./ignore-taps.ts";
 import { AddJob } from "./screens/job-form.tsx";
@@ -34,7 +34,7 @@ export function StaffApp(): JSX.Element {
   const [savingAddress, setSavingAddress] = useState<string>();
   const isSaving = savingAddress !== undefined;
   const address = savingAddress ?? hash;
-  const canAdd = person !== undefined && canAddJobs(person);
+  const canAdd = person !== undefined && isFrontDesk(person);
   const canTake = person !== undefined && canTakeJobs(person);
   const isMyWork = canTake && address === myWorkAddress;
 

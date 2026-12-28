@@ -20,6 +20,7 @@ const savedJob = {
   status: "waiting",
   namedMechanic: null,
   repairMechanic: null,
+  version: 1,
 };
 
 function readList(address: string): Promise<Response> {
@@ -81,6 +82,7 @@ test("the list of jobs has the data of the queue cards", async () => {
       status: "in_repair",
       namedMechanic: null,
       repairMechanic: { id: 5, name: "Rian" },
+      version: 1,
     },
     {
       id: 2,
@@ -90,6 +92,7 @@ test("the list of jobs has the data of the queue cards", async () => {
       status: "waiting",
       namedMechanic: { id: 4, name: "Joko" },
       repairMechanic: null,
+      version: 1,
     },
   ]);
 });
