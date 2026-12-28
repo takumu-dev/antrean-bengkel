@@ -224,6 +224,25 @@ test("two fast taps on a card of the queue open the job, and change nothing", as
   expect(await fetchJob(request, job)).toMatchObject({ status: "in_repair" });
 });
 
+test("two fast taps on a card open the job, also if the answer of the server is slow", async ({
+  page,
+}) => {
+  await useServer(page, { jobs: [own(1, "B1111AA", "in_repair")] });
+  await page.route("/api/jobs/1", async (route) => {
+    await page.waitForTimeout(500);
+    await route.fallback();
+  });
+  await openPage(page, "#/", "Dewi · Meja depan");
+  // "Kembali" must be at the place of the second tap.
+  await page.addStyleTag({ content: "a.card, .back { position: fixed; inset: 0; z-index: 9 }" });
+
+  await tapTwoTimes(page.getByRole("link", { name: "B 1111 AA" }));
+
+  await expect(statusButton(page, "ready")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(statusButton(page, "ready")).toBeVisible();
+});
+
 test("a change shows on a second phone in 12 seconds, and a collected job leaves the queue", async ({
   browser,
   request,
@@ -515,6 +534,34 @@ test("a mechanic with a different job in repair gets a question before they cont
   expect(requests.map(({ acceptsOneMore }) => acceptsOneMore)).toEqual([false, false, true]);
 });
 
+for (const address of ["#/my-work", "#/job/1"]) {
+  test(`the question on ${address} goes away if another person continues the job first`, async ({
+    page,
+  }) => {
+    const paused = own(1, "B1111AA", "waiting_for_parts");
+    const current = own(2, "B2222AA", "in_repair");
+    const server: Server = { jobs: [paused, current] };
+    await useServer(page, server, (route) =>
+      route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: current } }),
+    );
+    await page.clock.install();
+    await openPage(page, address);
+    await statusButton(page, "in_repair").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    server.jobs = [{ ...paused, status: "in_repair", version: 3 }, current];
+    await page.clock.runFor(10_000);
+
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(statusButton(page, "ready").first()).toBeVisible();
+    // An old question must not come back later.
+    server.jobs = [{ ...paused, version: 4 }, current];
+    await page.clock.runFor(10_000);
+    await expect(statusButton(page, "in_repair")).toBeVisible();
+    await expect(page.getByRole("dialog")).toBeHidden();
+  });
+}
+
 test("the second of two fast taps does not answer the question", async ({ page }) => {
   const paused = own(1, "B1111AA", "waiting_for_parts");
   const requests: ChangeBody[] = [];
@@ -550,13 +597,23 @@ test("an undo of a job that is collected says so, and the card has no button any
       json: { error: "job_changed", job: changed(job, "collected") },
     });
   });
+  await page.clock.install();
   await openMyWork(page);
 
   await statusButton(card(page, job), "ready_undone").click();
 
-  await expect(page.getByRole("alert")).toHaveText("Motor ini sudah diambil pelanggan.");
+  const message = page.getByText("Motor ini sudah diambil pelanggan.");
+  await expect(message).toBeVisible();
   await expect(card(page, job)).toContainText("Sudah diambil");
   await expect(card(page, job).getByRole("button")).toHaveCount(0);
+
+  // It is only for the person who pressed the button, and only for a short time.
+  await page.getByLabel("Coba sebagai").selectOption("Agus · Mekanik");
+  await expect(message).toBeHidden();
+  await page.getByLabel("Coba sebagai").selectOption("Joko · Mekanik");
+  await expect(message).toBeVisible();
+  await page.clock.runFor(10_000);
+  await expect(message).toBeHidden();
 });
 
 for (const address of ["#/my-work", "#/job/1"]) {
@@ -617,6 +674,119 @@ test("a change without an answer is not saved, and the next tap sends the same r
   expect(requests).toHaveLength(3);
   expect(requests[1]).toEqual(requests[0]);
   expect(requests[2]).toEqual(requests[0]);
+});
+
+test("a change without an answer is not saved, also if the list of the queue never came", async ({
+  page,
+}) => {
+  const job = own(1, "B1111AA", "in_repair");
+  await useServer(page, { jobs: [job] });
+  await page.route("/api/jobs", (route) => route.abort());
+  let requests = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/jobs/1")) requests += 1;
+  });
+  await openPage(page, "#/job/1");
+  await expect(statusButton(page, "ready")).toBeVisible();
+  await page.waitForTimeout(500);
+  // The page must wait for the next update, and not ask again and again.
+  expect(requests).toBe(1);
+
+  await statusButton(page, "ready").click();
+  await expect(page.getByRole("alert").filter({ hasText: "B 1111 AA" })).toHaveText(
+    "Status B 1111 AA belum tersimpan. Periksa koneksi internet, lalu coba lagi.",
+  );
+});
+
+test("a change without an answer is not saved, also if the job is newer than the list", async ({
+  page,
+}) => {
+  const job = own(1, "B1111AA", "waiting_for_parts");
+  await useServer(page, { jobs: [job] });
+  await page.route("/api/jobs/1", (route) => route.fulfill({ json: changed(job, "in_repair") }));
+  await openPage(page, "#/job/1");
+  await statusButton(page, "ready").click();
+  await expect(page.getByRole("alert")).toContainText("Status B 1111 AA belum tersimpan.");
+});
+
+test("a saved change of a different job does not hide a change that is not saved", async ({
+  page,
+}) => {
+  const [first, second] = [own(1, "B1111AA", "in_repair"), own(2, "B2222AA", "in_repair")];
+  const server: Server = { jobs: [first, second] };
+  const requests: ChangeBody[] = [];
+  await useServer(page, server, async (route, request) => {
+    if (route.request().url().includes("/jobs/1/")) {
+      requests.push(request);
+      await route.abort();
+    } else {
+      server.jobs = [first, { ...second, status: "ready", version: 3 }];
+      await route.fulfill({ json: changed(second, "ready") });
+    }
+  });
+  await openMyWork(page);
+  await statusButton(card(page, first), "ready").click();
+  await expect(page.getByRole("alert")).toContainText("Status B 1111 AA");
+
+  await statusButton(card(page, second), "ready").click();
+  await expect(card(page, second)).toContainText("Siap diambil");
+
+  await expect(page.getByRole("alert")).toContainText("Status B 1111 AA belum tersimpan.");
+  await statusButton(card(page, first), "ready").click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toEqual(requests[0]);
+});
+
+test("a late answer does not replace a newer state of the job", async ({ page }) => {
+  const job = own(1, "B1111AA", "in_repair");
+  const server: Server = { jobs: [job] };
+  let sent: Route | undefined;
+  await useServer(page, server, (route) => {
+    sent = route;
+    return Promise.resolve();
+  });
+  await page.clock.install();
+  await openMyWork(page);
+  await statusButton(card(page, job), "ready").click();
+  await expect(card(page, job).getByRole("button", { name: "Menyimpan…" })).toBeVisible();
+
+  server.jobs = [{ ...job, status: "in_repair", version: 4 }];
+  const update = page.waitForResponse("/api/jobs");
+  await page.clock.runFor(10_000);
+  await update;
+  await page.route("/api/jobs", (route) => route.abort());
+  await sent?.fulfill({ json: changed(job, "ready") });
+
+  await expect(statusButton(card(page, job), "ready")).toBeEnabled();
+  await expect(card(page, job)).toContainText("Dikerjakan");
+});
+
+test("after a lost answer, a tap when the update comes does not undo the change", async ({
+  page,
+}) => {
+  const job = own(1, "B1111AA", "in_repair");
+  const server: Server = { jobs: [job] };
+  const changes: StatusChange[] = [];
+  await useServer(page, server, async (route, request) => {
+    changes.push(request.change);
+    server.jobs = [{ ...job, status: "ready", version: 3 }];
+    await route.abort();
+  });
+  await page.clock.install();
+  await openMyWork(page);
+  const button = statusButton(card(page, job), "ready");
+  await button.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  // The pause after the failed change is over, and the person wants to try again.
+  await button.click({ trial: true });
+
+  await page.clock.runFor(10_000);
+  const undo = statusButton(card(page, job), "ready_undone");
+  await expect(undo).toBeVisible();
+  await tap(undo);
+
+  await page.waitForTimeout(300);
+  expect(changes).toEqual(["ready"]);
 });
 
 test("if only the answer was lost, the message goes away with the next update", async ({
@@ -725,6 +895,25 @@ test("the page of a job follows the changes of other people", async ({ page }) =
   await expect(statusButton(page, "collected")).toBeHidden();
 });
 
+test("the page of a job shows the number in front only when it knows the queue", async ({
+  page,
+}) => {
+  await useServer(page, { jobs: [waiting(1, "B1111AA"), waiting(2, "B2222AA")] });
+  await page.clock.install();
+  let isLost = true;
+  await page.route("/api/jobs", async (route) => {
+    if (isLost) await route.abort();
+    else await route.fallback();
+  });
+  await openPage(page, "#/job/2");
+  await expect(page.getByRole("status")).toHaveText("Menunggu");
+  await expect(page.getByText(/motor di depan/)).toBeHidden();
+
+  isLost = false;
+  await page.clock.runFor(10_000);
+  await expect(page.getByText("1 motor di depan")).toBeVisible();
+});
+
 test("an address with an unknown number shows the queue", async ({ page }) => {
   await useServer(page, { jobs: [] });
   await openPage(page, "#/job/99");
@@ -752,7 +941,7 @@ test("the cards and the page of a job are easy to read and to tap on a small pho
   page,
 }) => {
   const jobs = [
-    own(1, "WW8888WWW", "in_repair"),
+    own(1, "MMMMMMMMMMMM", "in_repair"),
     own(2, "B2222AA", "waiting_for_parts"),
     own(3, "B3333AA", "ready"),
   ];
@@ -774,9 +963,11 @@ test("the cards and the page of a job are easy to read and to tap on a small pho
   await expect(page.getByRole("alert")).toBeVisible();
   expect(await page.evaluate(findProblems)).toEqual([]);
 
-  await page.goto("/#/job/3");
-  await expect(page.getByRole("heading", { level: 1, name: "B 3333 AA" })).toBeVisible();
-  expect(await page.evaluate(findProblems)).toEqual([]);
+  for (const id of ["3", "1"]) {
+    await page.goto(`/#/job/${id}`);
+    await expect(statusButton(page, id === "3" ? "ready_undone" : "ready")).toBeVisible();
+    expect(await page.evaluate(findProblems)).toEqual([]);
+  }
 });
 
 test("the pause of 1 second ends, and then the next tap works", async ({ page, request }) => {

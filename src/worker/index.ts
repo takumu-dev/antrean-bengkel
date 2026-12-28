@@ -96,6 +96,8 @@ async function answerStatusChange(request: Request, env: Env, jobId: number): Pr
       return failure(403, result.outcome);
     case "unknown_job":
       return failure(404, result.outcome);
+    case "wrong_data":
+      return failure(400, result.outcome);
   }
 }
 

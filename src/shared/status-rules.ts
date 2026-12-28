@@ -1,9 +1,5 @@
 import type { JobState, StatusChange } from "./job.ts";
-
-interface Repair {
-  readonly status: JobState;
-  readonly repairMechanic: { readonly id: number } | null;
-}
+import type { Work } from "./queue-rules.ts";
 
 interface Person {
   readonly id: number;
@@ -15,7 +11,7 @@ interface Person {
  * first. "Take next" and the cancellation are not here, because each has its own rule.
  */
 export function permittedChanges(
-  { status, repairMechanic }: Repair,
+  { status, repairMechanic }: Work,
   { id, isFrontDesk }: Person,
 ): readonly StatusChange[] {
   const isRepairMechanic = repairMechanic?.id === id;
@@ -34,6 +30,18 @@ export function permittedChanges(
     case "cancelled":
       return [];
   }
+}
+
+/**
+ * Section 5.3 of the specification: a mechanic who continues a job gets a question if they have a
+ * different job in repair. The front desk gets no question, because it does not do the repair.
+ */
+export function needsQuestion(
+  change: StatusChange,
+  { repairMechanic }: Pick<Work, "repairMechanic">,
+  staffId: number,
+): boolean {
+  return change === "in_repair" && repairMechanic?.id === staffId;
 }
 
 export function statusAfter(change: StatusChange): JobState {

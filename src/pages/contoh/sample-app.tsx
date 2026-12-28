@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { isOpenState, type StatusChange } from "../../shared/job.ts";
 import { jobInRepairOf } from "../../shared/queue-rules.ts";
 import type { StaffRole } from "../../shared/staff.ts";
-import { permittedChanges } from "../../shared/status-rules.ts";
+import { needsQuestion, permittedChanges } from "../../shared/status-rules.ts";
 import { Customer } from "../screens/customer.tsx";
 import { JobDetail } from "../screens/job-detail.tsx";
 import { AddJob, CorrectJob } from "../screens/job-form.tsx";
@@ -161,8 +161,12 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
     return addressOf("job", jobId);
   }
   function change(jobId: number, newChange: StatusChange, acceptsOneMore: boolean): JobToAskAbout {
-    const repairMechanic = shop.jobs.find(({ id }) => id === jobId)?.repairMechanic;
-    if (newChange === "in_repair" && repairMechanic?.id === person.id && !acceptsOneMore) {
+    const changedJob = shop.jobs.find(({ id }) => id === jobId);
+    if (
+      changedJob !== undefined &&
+      !acceptsOneMore &&
+      needsQuestion(newChange, changedJob, person.id)
+    ) {
       const jobInRepair = jobInRepairOf(person.id, shop.jobs);
       if (jobInRepair !== undefined) return jobInRepair;
     }

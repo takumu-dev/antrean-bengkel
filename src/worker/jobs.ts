@@ -9,7 +9,7 @@ import type {
 } from "../shared/job.ts";
 import { jobInRepairOf, jobsToTake } from "../shared/queue-rules.ts";
 import { isFrontDesk, type StaffMember, type StaffName } from "../shared/staff.ts";
-import { permittedChanges, statusAfter } from "../shared/status-rules.ts";
+import { needsQuestion, permittedChanges, statusAfter } from "../shared/status-rules.ts";
 
 const staffJob = `SELECT id, plate, customer_name AS customerName, problem, status, version,
   named_mechanic_id AS namedMechanicId,
@@ -175,7 +175,7 @@ export async function findJob(db: D1Database, jobId: number): Promise<JobWithHis
 export type ChangeJobResult =
   | { readonly outcome: "changed" | "job_changed"; readonly job: JobWithHistory }
   | { readonly outcome: "has_job_in_repair"; readonly job: QueueJob }
-  | { readonly outcome: "not_permitted" | "unknown_job" };
+  | { readonly outcome: "not_permitted" | "unknown_job" | "wrong_data" };
 
 /** Makes one of the normal changes of section 5.1 of the specification. */
 export async function changeJob(
@@ -185,7 +185,14 @@ export async function changeJob(
   sender: StaffMember,
   now: Date,
 ): Promise<ChangeJobResult> {
-  const refusal = await tryChange(db, jobId, request, sender, now);
+  let refusal: ChangeJobResult | undefined;
+  try {
+    refusal = await tryChange(db, jobId, request, sender, now);
+  } catch (error) {
+    // The number of the request is already in the history of a different job.
+    if ((await findJobOfRequest(db, request.requestNumber, {})) === null) throw error;
+    refusal = { outcome: "wrong_data" };
+  }
   // The server can already have done this request: before, or at the same moment. Then this try was
   // refused, because the job has a new version.
   const changedJob = await findChangedJob(db, jobId, request);
@@ -210,8 +217,7 @@ async function tryChange(
   const person = { id: sender.id, isFrontDesk: isFrontDesk(sender) };
   if (!permittedChanges(job, person).includes(change)) return { outcome: "not_permitted" };
 
-  // The front desk does not get the question, because it does not do the repair.
-  const mustAsk = change === "in_repair" && job.repairMechanic?.id === sender.id && !acceptsOneMore;
+  const mustAsk = !acceptsOneMore && needsQuestion(change, job, sender.id);
   const time = now.toISOString();
   // One batch is one transaction. The checks above are correct for this version of the job only, so
   // the version is in the statement too.

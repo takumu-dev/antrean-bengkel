@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { StatusChange } from "../../shared/job.ts";
 import { formatPlate } from "../../shared/plate.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
@@ -28,6 +28,16 @@ type ButtonState =
 export function StatusButtons(props: StatusButtonsProps): JSX.Element {
   const { changes, isDisabled = false, onChange } = props;
   const [state, setState] = useState<ButtonState>({ step: "ready" });
+  // Another person can change the job while the question is open. Then the question is wrong.
+  if (state.step === "asking" && !changes.includes(state.change)) setState({ step: "ready" });
+
+  // An update can put a different button below the finger, for example "undo" after a lost answer.
+  const buttons = changes.join();
+  const lastButtonsRef = useRef(buttons);
+  useLayoutEffect(() => {
+    if (lastButtonsRef.current !== buttons) ignoreTaps();
+    lastButtonsRef.current = buttons;
+  }, [buttons]);
 
   async function save(change: StatusChange, acceptsOneMore: boolean): Promise<void> {
     setState({ step: "saving", change });

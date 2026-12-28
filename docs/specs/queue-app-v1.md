@@ -34,7 +34,7 @@ All screens are in Indonesian. The time zone is `Asia/Jakarta` (UTC+7, no summer
 | Repair mechanic | The mechanic who does the repair. The job gets this name when a mechanic takes it.                                                  |
 | Queue order     | The order in which the server saved the jobs. The clock of a phone has no effect.                                                   |
 | Number in front | The number of waiting jobs that must start before this job. See section 5.2.                                                        |
-| Completed job   | A job that reached "ready" and is not cancelled. See section 5.6.                                                                   |
+| Completed job   | A job that is ready or collected. See section 5.6.                                                                                  |
 | Customer link   | A private address that shows one job.                                                                                               |
 | TV address      | A private address that shows the TV page.                                                                                           |
 | Job history     | The list of changes to a job: who, what and when.                                                                                   |
@@ -142,7 +142,7 @@ These statements must always be true:
 
 - **Two mechanics press at the same time.** Each one gets a different job. If only one job is left, the second mechanic sees that no job waits for them.
 - **The mechanic still has a job in repair.** The app shows the plate of that job and asks "Are you sure?". The mechanic can then take one more job. A job with status waiting for parts does not cause this question, because the mechanic is free.
-- **The mechanic continues a job that waited for parts, and has another job in repair.** The app shows the plate of the other job and asks "Are you sure?". The mechanic can then continue. Only the mechanic gets this question, not the front desk. An "undo" of ready does not cause it.
+- **The mechanic continues a job that waited for parts, and has another job in repair.** The app shows the plate of the other job and asks "Are you sure?". The mechanic can then continue. If another person changes the job first, the question goes away. Only the mechanic gets this question, not the front desk. An "undo" of ready does not cause it.
 - **No permitted job waits.** The app says so. It also says how many jobs wait for other mechanics.
 - **The mechanic taps two times.** After a change or a new question, the page ignores all taps for 1 second. Without this rule, the second tap can press what is now at the same place, for example a button of a different motorcycle.
 - **The answer is lost.** The app says that nothing is saved. While the page stays open, the next tap sends the same request again, also with the same answer to the question. So the mechanic does not get a second job. If the list shows the new job before the next tap, that tap is a new request.
@@ -262,7 +262,7 @@ Rules for all screens:
 
 **My work.** When the page opens, jobs in repair are first, then jobs that wait for parts, then ready jobs. While the page is open, no card moves, changes its height or goes away, also after an update or a change by another person. A new job comes at the end. A ready job has the button "Urungkan" until it is collected. A job that is collected or cancelled keeps its card, without buttons, until the page opens again.
 
-**Fast taps.** After a tap that changes data or opens a question, the page ignores all taps for 1 second. A fast second tap can thus not change the next job, undo the change or answer the question. The page does the same when it opens a job, because a status button can be at the place of the card.
+**Fast taps.** After a tap that changes data or opens a question, the page ignores all taps for 1 second. A fast second tap can thus not change the next job, undo the change or answer the question. The page does the same when it opens a job, and when an update changes the buttons of a job, because a different button can then be below the finger.
 
 **TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. There is always space between a plate and its status, also for the widest plate. If all jobs do not fit, the page shows the next part after 10 seconds. Then it also shows the number of the part and of all parts, for example "1/2".
 

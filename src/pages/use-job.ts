@@ -18,16 +18,18 @@ export function useJob(jobId: number, queue: LiveQueue): LiveJob {
   const jobs = queue.data?.jobs;
 
   function show(newJob: JobWithHistory): void {
-    // A late answer must not replace a newer one.
+    // A late answer must not replace a newer one. The same version stays the same object, because a new
+    // object would start the effect below again.
     setJob((old) =>
-      old !== undefined && old !== "unknown" && old.version > newJob.version ? old : newJob,
+      old !== undefined && old !== "unknown" && old.version >= newJob.version ? old : newJob,
     );
   }
 
   useEffect(() => {
     if (job === "unknown") return;
     if (job !== undefined) {
-      const listed = jobs?.find(({ id }) => id === jobId);
+      if (jobs === undefined) return;
+      const listed = jobs.find(({ id }) => id === jobId);
       // A closed job is not in the list.
       const isNewest =
         listed === undefined ? !isOpenState(job.status) : listed.version <= job.version;

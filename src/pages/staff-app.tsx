@@ -268,6 +268,10 @@ interface JobScreenProps {
 function JobScreen(props: JobScreenProps): JSX.Element {
   const { jobId, person, queue, change, isSaving, onSaving } = props;
   const { job, show } = useJob(jobId, queue);
+  // The answer can be slow. The second of two fast taps on a card must not press "back".
+  useEffect(() => {
+    ignoreTaps();
+  }, []);
   if (job === "unknown") return <QueueScreen queue={queue} canAdd={isFrontDesk(person)} />;
   return (
     <>
@@ -280,7 +284,7 @@ function JobScreen(props: JobScreenProps): JSX.Element {
             ...job,
             history: job.history.map((event) => ({ ...event, time: new Date(event.time) })),
           }}
-          jobs={queue.data?.jobs ?? []}
+          jobs={queue.data?.jobs}
           changes={permittedChanges(job, { id: person.id, isFrontDesk: isFrontDesk(person) })}
           isSaving={isSaving}
           onChangeStatus={async (newChange, acceptsOneMore) => {

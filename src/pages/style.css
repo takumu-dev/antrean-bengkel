@@ -74,6 +74,8 @@ p > .status-word {
 }
 
 .plate {
+  /* A plate can have 12 wide letters. */
+  overflow-wrap: anywhere;
   font-size: 1.75rem;
   font-weight: 700;
   line-height: 1.2;

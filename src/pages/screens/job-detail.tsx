@@ -15,7 +15,8 @@ const correctionTimeMs = 24 * 60 * 60 * 1000;
 
 interface JobDetailProps {
   readonly job: Omit<Job, "readyTime" | "closingTime">;
-  readonly jobs: readonly Place[];
+  /** `undefined` if the page does not know the queue. */
+  readonly jobs: readonly Place[] | undefined;
   /** The normal changes that this person can make. */
   readonly changes: readonly StatusChange[];
   /** The page saves a change. */
@@ -38,7 +39,7 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
   const { job, jobs, changes, isSaving = false, onChangeStatus, frontDesk } = props;
   const [asks, setAsks] = useState(false);
   const plate = formatPlate(job.plate);
-  const inFront = numberInFront(job, jobs);
+  const inFront = jobs === undefined ? null : numberInFront(job, jobs);
   const canUndoCollection =
     job.status === "collected" &&
     frontDesk !== undefined &&

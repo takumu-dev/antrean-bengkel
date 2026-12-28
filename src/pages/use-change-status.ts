@@ -15,6 +15,10 @@ interface FailedTry {
   readonly request: StatusChangeRequest;
 }
 
+function isTryOf(failedTry: FailedTry, person: StaffName, job: StaffJob): boolean {
+  return failedTry.staffId === person.id && failedTry.job.id === job.id;
+}
+
 export interface ChangeOfStatus {
   /** What the person must know about the last change. */
   readonly messageFor: (person: StaffName) => string | undefined;
@@ -31,18 +35,20 @@ export interface ChangeOfStatus {
  * screen.
  */
 export function useChangeStatus(queue: LiveQueue): ChangeOfStatus {
-  const [failedTry, setFailedTry] = useState<FailedTry>();
-  const [isAlreadyCollected, setIsAlreadyCollected] = useState(false);
+  /** The last failed try of each job and person. The newest one is first. */
+  const [failedTries, setFailedTries] = useState<readonly FailedTry[]>([]);
+  /** The person who must know that the job is already collected. */
+  const [lateStaffId, setLateStaffId] = useState<number>();
 
   useEffect(() => {
-    if (!isAlreadyCollected) return undefined;
+    if (lateStaffId === undefined) return undefined;
     const timer = window.setTimeout(() => {
-      setIsAlreadyCollected(false);
+      setLateStaffId(undefined);
     }, messageMs);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [isAlreadyCollected]);
+  }, [lateStaffId]);
 
   async function change(
     person: StaffName,
@@ -50,39 +56,48 @@ export function useChangeStatus(queue: LiveQueue): ChangeOfStatus {
     newChange: StatusChange,
     acceptsOneMore: boolean,
   ): Promise<ChangeStatusResult> {
-    const isSameTry =
-      failedTry?.staffId === person.id &&
-      failedTry.job.id === job.id &&
-      failedTry.request.version === job.version &&
-      failedTry.request.change === newChange;
+    const sameTry = failedTries.find(
+      (failedTry) =>
+        isTryOf(failedTry, person, job) &&
+        failedTry.request.version === job.version &&
+        failedTry.request.change === newChange,
+    );
     // The server does a request with the same number one time only.
-    const request = isSameTry
-      ? failedTry.request
-      : {
-          requestNumber: crypto.randomUUID(),
-          change: newChange,
-          version: job.version,
-          acceptsOneMore,
-        };
-    setIsAlreadyCollected(false);
+    const request = sameTry?.request ?? {
+      requestNumber: crypto.randomUUID(),
+      change: newChange,
+      version: job.version,
+      acceptsOneMore,
+    };
+    setLateStaffId(undefined);
     const result = await changeStatus(job.id, request, person.id);
-    setFailedTry(result.outcome === "not_saved" ? { staffId: person.id, job, request } : undefined);
+    setFailedTries((old) => [
+      ...(result.outcome === "not_saved" ? [{ staffId: person.id, job, request }] : []),
+      ...old.filter((failedTry) => !isTryOf(failedTry, person, job)),
+    ]);
     if (result.outcome === "changed" || result.outcome === "job_changed") {
       queue.showSavedJob(result.job);
     }
-    setIsAlreadyCollected(result.outcome === "job_changed" && result.job.status === "collected");
+    if (result.outcome === "job_changed" && result.job.status === "collected") {
+      setLateStaffId(person.id);
+    }
     return result;
   }
 
+  /** If only the answer was lost, the list gets a newer version of the job, or a closed job leaves it. */
+  function isStillFailed({ job }: FailedTry): boolean {
+    // Without a list, nobody knows, so the person must see the message.
+    if (queue.data === undefined) return true;
+    const listed = queue.data.jobs.find(({ id }) => id === job.id);
+    return listed !== undefined && listed.version <= job.version;
+  }
+
   function messageFor(person: StaffName): string | undefined {
-    if (isAlreadyCollected) return text.job.alreadyCollected;
-    if (failedTry?.staffId !== person.id) return undefined;
-    const { job } = failedTry;
-    // If only the answer was lost, the job comes with a new version. Then the try is not a failure.
-    const isSameJob = queue.data?.jobs.some(
-      ({ id, version }) => id === job.id && version === job.version,
+    if (lateStaffId === person.id) return text.job.alreadyCollected;
+    const failedTry = failedTries.find(
+      (other) => other.staffId === person.id && isStillFailed(other),
     );
-    return isSameJob === true ? text.job.notSaved(formatPlate(job.plate)) : undefined;
+    return failedTry && text.job.notSaved(formatPlate(failedTry.job.plate));
   }
 
   return { messageFor, changeStatus: change };

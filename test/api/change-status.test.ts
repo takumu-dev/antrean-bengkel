@@ -399,7 +399,7 @@ test("a request number of a different job does not change this job", async () =>
 
   const response = await change(3, "ready", agus, { version: 2, requestNumber });
 
-  expect(response.status).not.toBe(200);
+  expect(response.status).toBe(400);
   expect(await readChanges(3)).toEqual(["added", "in_repair"]);
 });
 
