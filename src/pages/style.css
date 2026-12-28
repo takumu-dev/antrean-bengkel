@@ -349,6 +349,10 @@ dialog {
   font-size: 1.125rem;
 }
 
+.question-note {
+  font-weight: 700;
+}
+
 dialog::backdrop {
   background: rgb(0 0 0 / 60%);
 }

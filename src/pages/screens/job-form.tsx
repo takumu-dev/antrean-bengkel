@@ -20,7 +20,7 @@ type OpenJob = Pick<Job, "plate" | "status">;
 
 export type AddResult =
   | { readonly outcome: "saved" | "not_saved" }
-  | { readonly outcome: "plate_has_open_job"; readonly job: OpenJob };
+  | { readonly outcome: "plate_has_open_job" | "earlier_try_saved"; readonly job: OpenJob };
 
 interface AddJobProps {
   /** Without this list, the form does not ask for a named mechanic. */
@@ -31,7 +31,13 @@ interface AddJobProps {
 
 type AddState =
   | { readonly step: "typing" | "saving" | "not_saved" }
-  | { readonly step: "asking"; readonly input: JobInput; readonly openJob: OpenJob };
+  | {
+      readonly step: "asking";
+      readonly input: JobInput;
+      readonly openJob: OpenJob;
+      /** An earlier try of this form is saved, but the phone did not get the answer. */
+      readonly isFirstTextSaved: boolean;
+    };
 
 /** The form stays on the screen in all steps, so that it keeps its text. */
 export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
@@ -41,8 +47,9 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
     setState({ step: "saving" });
     const result = await onAdd(input, acceptsSecondJob);
     if (result.outcome === "not_saved") setState({ step: "not_saved" });
-    if (result.outcome === "plate_has_open_job") {
-      setState({ step: "asking", input, openJob: result.job });
+    if (result.outcome === "plate_has_open_job" || result.outcome === "earlier_try_saved") {
+      const isFirstTextSaved = result.outcome === "earlier_try_saved";
+      setState({ step: "asking", input, openJob: result.job, isFirstTextSaved });
     }
   }
 
@@ -63,6 +70,7 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
       )}
       {state.step === "asking" && (
         <Question
+          note={state.isFirstTextSaved ? text.jobForm.firstTextIsSaved : undefined}
           question={text.jobForm.alreadyOpen(
             formatPlate(state.openJob.plate),
             text.status[state.openJob.status],

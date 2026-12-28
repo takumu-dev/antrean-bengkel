@@ -77,6 +77,7 @@ test("a plate with an open job gives a question, and the front desk can continue
   await formButton(page).click();
 
   const question = page.getByRole("dialog");
+  await expect(question).not.toContainText("data pertama");
   await expect(question).toContainText('F 1234 AA sudah ada di antrean dengan status "Menunggu"');
   await question.getByRole("button", { name: "Batal" }).click();
   await expect(question).toBeHidden();
@@ -105,6 +106,8 @@ test("without a connection the app says that the job is not saved, and keeps the
   await formButton(page).click();
   await expect(card(page, "F 1111 AA")).toBeVisible();
 });
+
+const firstTextIsSaved = "Motor ini sudah tersimpan dengan data pertama. Periksa lagi datanya.";
 
 /** The server saves the job, but the phone does not get the answer. */
 async function loseNextAnswer(page: Page): Promise<void> {
@@ -144,6 +147,27 @@ test("a changed text after a lost answer is a new job, so the app asks first", a
   await formButton(page).click();
 
   await expect(page.getByRole("dialog")).toContainText("F 3333 AA sudah ada di antrean");
+  await expect(page.getByRole("dialog")).toContainText(firstTextIsSaved);
+});
+
+test("a changed name after a lost answer gives a message that the first text is saved", async ({
+  page,
+  request,
+}) => {
+  await openForm(page);
+  await page.clock.install();
+  await fillForm(page, "F 3333 EE");
+  await loseNextAnswer(page);
+  await formButton(page).click();
+  await expect(page.getByRole("alert")).toContainText("belum tersimpan");
+
+  await page.getByLabel("Nama pelanggan").fill("Bu Wati");
+  await formButton(page).click();
+
+  await expect(page.getByRole("dialog")).toContainText(firstTextIsSaved);
+  await page.getByRole("button", { name: "Batal" }).click();
+  await expect(page.getByLabel("Nama pelanggan")).toHaveValue("Bu Wati");
+  expect(await countJobs(request, "F3333EE")).toBe(1);
 });
 
 test("a changed plate after a lost answer makes no second job, because the app asks first", async ({
@@ -161,6 +185,7 @@ test("a changed plate after a lost answer makes no second job, because the app a
   await formButton(page).click();
 
   await expect(page.getByRole("dialog")).toContainText("F 3333 CC sudah ada di antrean");
+  await expect(page.getByRole("dialog")).toContainText(firstTextIsSaved);
   expect(await countJobs(request, "F3333CC")).toBe(1);
   expect(await countJobs(request, "F3333CD")).toBe(0);
 });

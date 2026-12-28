@@ -2,16 +2,15 @@ import type { NewJob, QueueJob } from "../shared/job.ts";
 
 const queueJob = "SELECT id, plate, customer_name AS customerName, problem, status FROM job";
 const isOpen = "status NOT IN ('collected', 'cancelled')";
-/**
- * An open job with the same plate, or one that an earlier try of the same form added. The person did
- * not see that it is saved, and possibly corrected its plate. ?1 is the plate, and ?2 is the list of
- * earlier request numbers.
- */
-const isSameMotorcycle = `${isOpen} AND (plate = ?1 OR id IN (
-  SELECT job_id FROM job_event WHERE request_number IN (SELECT value FROM json_each(?2))))`;
+/** ?1 is the plate, and ?2 is the list of the request numbers of earlier tries of the same form. */
+const isOfEarlierTry = `id IN (
+  SELECT job_id FROM job_event WHERE request_number IN (SELECT value FROM json_each(?2)))`;
+/** The person did not see that an earlier try is saved, and possibly corrected its plate. */
+const isSameMotorcycle = `${isOpen} AND (plate = ?1 OR ${isOfEarlierTry})`;
 
 export interface AddJobResult {
-  readonly outcome: "saved" | "plate_has_open_job";
+  /** "earlier_try_saved": the job has the first text of the form, and not the text of this request. */
+  readonly outcome: "saved" | "plate_has_open_job" | "earlier_try_saved";
   /** The saved job, or the open job that is possibly the same motorcycle. */
   readonly job: QueueJob;
 }
@@ -67,11 +66,16 @@ export async function addJob(
   if (savedJob !== null) return { outcome: "saved", job: savedJob };
 
   const openJob = await db
-    .prepare(`${queueJob} WHERE ${isSameMotorcycle} ORDER BY id LIMIT 1`)
+    .prepare(
+      `SELECT open_job.*, ${isOfEarlierTry} AS isOfEarlierTry
+       FROM (${queueJob} WHERE ${isSameMotorcycle}) AS open_job
+       ORDER BY isOfEarlierTry DESC, id LIMIT 1`,
+    )
     .bind(input.plate, earlierRequestNumbers)
-    .first<QueueJob>();
+    .first<QueueJob & { readonly isOfEarlierTry: number }>();
   if (openJob === null) throw new Error("The new job is not in the database");
-  return { outcome: "plate_has_open_job", job: openJob };
+  const { isOfEarlierTry: isEarlier, ...job } = openJob;
+  return { outcome: isEarlier === 1 ? "earlier_try_saved" : "plate_has_open_job", job };
 }
 
 /**

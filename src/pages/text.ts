@@ -79,6 +79,7 @@ export const text = {
     chooseMechanic: "Pilih mekanik",
     alreadyOpen: (plate: string, status: string) =>
       `${plate} sudah ada di antrean dengan status "${status}". Tetap tambahkan?`,
+    firstTextIsSaved: "Motor ini sudah tersimpan dengan data pertama. Periksa lagi datanya.",
     addAnyway: "Ya, tambahkan",
   },
 
