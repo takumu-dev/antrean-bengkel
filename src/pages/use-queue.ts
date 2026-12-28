@@ -19,6 +19,8 @@ export interface LiveQueue {
   readonly isConnectionLost: boolean;
   /** Shows a saved job immediately, and not only after the next update. */
   readonly showSavedJob: (job: QueueJob) => void;
+  /** Shows the list that came with a different answer of the server. */
+  readonly showJobs: (jobs: readonly QueueJob[]) => void;
 }
 
 /** The open jobs from the server, with regular updates. */
@@ -60,5 +62,11 @@ export function useQueue(): LiveQueue {
     [update],
   );
 
-  return { data, isConnectionLost: failures >= failuresOfLostConnection, showSavedJob };
+  const showJobs = useCallback((jobs: readonly QueueJob[]) => {
+    firstUsefulRequestRef.current = newestRequestRef.current + 1;
+    setFailures(0);
+    setData({ jobs, updateTime: new Date() });
+  }, []);
+
+  return { data, isConnectionLost: failures >= failuresOfLostConnection, showSavedJob, showJobs };
 }

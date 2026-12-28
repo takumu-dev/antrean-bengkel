@@ -5,6 +5,6 @@ cd "$(dirname "$0")/.."
 
 # Writes worker-configuration.d.ts from wrangler.jsonc. The static analysis reads it too.
 node_modules/.bin/wrangler types >/dev/null
-for folder in . src/shared src/worker src/pages test/api test/browser; do
+for folder in . src/shared src/worker src/pages test/rules test/api test/browser; do
   node_modules/.bin/tsc --project "$folder"
 done

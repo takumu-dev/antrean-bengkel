@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isOpenState, maxLength, openStates, type OpenState } from "../../shared/job.ts";
 import { formatPlate, hasPlateLength, isUsualPlate, normalizePlate } from "../../shared/plate.ts";
+import type { StaffName } from "../../shared/staff.ts";
 import { text } from "../text.ts";
 import type { Job, JobInput } from "./job.ts";
 import { Field, Question, focusFirstError, readText } from "./parts.tsx";
@@ -10,7 +11,7 @@ import { Field, Question, focusFirstError, readText } from "./parts.tsx";
 export interface Correction extends JobInput {
   readonly status: OpenState;
   /** Each status except "waiting" needs a repair mechanic. */
-  readonly repairMechanic: string | null;
+  readonly repairMechanic: StaffName | null;
 }
 
 type InputName = "plate" | "customerName" | "problem" | "repairMechanic";
@@ -24,7 +25,7 @@ export type AddResult =
 
 interface AddJobProps {
   /** Without this list, the form does not ask for a named mechanic. */
-  readonly mechanics?: readonly string[];
+  readonly mechanics?: readonly StaffName[];
   /** After the job is saved, this function also goes to the next screen. */
   readonly onAdd: (input: JobInput, acceptsSecondJob: boolean) => AddResult | Promise<AddResult>;
 }
@@ -93,7 +94,7 @@ function showWholeMessage(message: HTMLElement | null): void {
 
 interface CorrectJobProps {
   readonly job: Job;
-  readonly mechanics: readonly string[];
+  readonly mechanics: readonly StaffName[];
   readonly onCorrect: (correction: Correction) => void;
 }
 
@@ -109,7 +110,7 @@ export function CorrectJob({ job, mechanics, onCorrect }: CorrectJobProps): JSX.
 interface JobFormProps {
   /** `null` for a new job. */
   readonly job: Job | null;
-  readonly mechanics: readonly string[] | undefined;
+  readonly mechanics: readonly StaffName[] | undefined;
   readonly submitText: string;
   /** The text cannot change during this time, because the server already has it. */
   readonly isSaving?: boolean;
@@ -124,15 +125,19 @@ function JobForm(props: JobFormProps): JSX.Element {
     job !== null && isOpenState(job.status) ? job.status : "waiting",
   );
 
+  function readMechanic(form: FormData, name: string): StaffName | null {
+    return mechanics?.find(({ id }) => id.toString() === form.get(name)) ?? null;
+  }
+
   function submit(element: HTMLFormElement): void {
     const form = new FormData(element);
     const input = {
       plate: normalizePlate(readText(form, "plate")),
       customerName: readText(form, "customerName"),
       problem: readText(form, "problem"),
-      namedMechanic: readText(form, "namedMechanic") || null,
+      namedMechanic: readMechanic(form, "namedMechanic"),
       status,
-      repairMechanic: status === "waiting" ? null : readText(form, "repairMechanic") || null,
+      repairMechanic: status === "waiting" ? null : readMechanic(form, "repairMechanic"),
     };
     const newErrors = findErrors(input);
     setErrors(newErrors);
@@ -195,7 +200,7 @@ function JobForm(props: JobFormProps): JSX.Element {
           {(attributes) => (
             <select {...attributes} name="namedMechanic">
               <option value="">{text.jobForm.anyMechanic}</option>
-              <MechanicOptions names={mechanics} selected={job?.namedMechanic ?? null} />
+              <MechanicOptions mechanics={mechanics} selected={job?.namedMechanic ?? null} />
             </select>
           )}
         </Field>
@@ -225,7 +230,7 @@ function JobForm(props: JobFormProps): JSX.Element {
           {(attributes) => (
             <select {...attributes} name="repairMechanic">
               <option value="">{text.jobForm.chooseMechanic}</option>
-              <MechanicOptions names={mechanics ?? []} selected={job?.repairMechanic ?? null} />
+              <MechanicOptions mechanics={mechanics ?? []} selected={job?.repairMechanic ?? null} />
             </select>
           )}
         </Field>
@@ -238,15 +243,15 @@ function JobForm(props: JobFormProps): JSX.Element {
 }
 
 interface MechanicOptionsProps {
-  readonly names: readonly string[];
-  readonly selected: string | null;
+  readonly mechanics: readonly StaffName[];
+  readonly selected: StaffName | null;
 }
 
-function MechanicOptions({ names, selected }: MechanicOptionsProps): JSX.Element {
+function MechanicOptions({ mechanics, selected }: MechanicOptionsProps): JSX.Element {
   return (
     <>
-      {names.map((name) => (
-        <option key={name} value={name} selected={name === selected}>
+      {mechanics.map(({ id, name }) => (
+        <option key={id} value={id} selected={id === selected?.id}>
           {name}
         </option>
       ))}

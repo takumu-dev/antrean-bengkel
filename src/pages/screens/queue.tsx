@@ -1,9 +1,10 @@
 import type { JSX } from "preact";
 import { useRef } from "preact/hooks";
-import { openStates, type OpenState } from "../../shared/job.ts";
+import { openStates } from "../../shared/job.ts";
 import { formatPlate } from "../../shared/plate.ts";
+import { numberInFront } from "../../shared/queue-rules.ts";
 import { text } from "../text.ts";
-import { numberInFront, type Job } from "./job.ts";
+import type { Job } from "./job.ts";
 
 /** The part of a job that a card shows. */
 type CardJob = Pick<
@@ -62,7 +63,6 @@ export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element
                 <JobCard
                   key={job.id}
                   job={job}
-                  status={status}
                   inFront={numberInFront(job, jobs)}
                   address={jobAddress?.(job.id)}
                 />
@@ -76,12 +76,12 @@ export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element
 
 interface JobCardProps {
   readonly job: CardJob;
-  readonly status: OpenState;
-  readonly inFront: number;
+  /** `null` if the job does not wait. */
+  readonly inFront: number | null;
   readonly address: string | undefined;
 }
 
-function JobCard({ job, status, inFront, address }: JobCardProps): JSX.Element {
+function JobCard({ job, inFront, address }: JobCardProps): JSX.Element {
   const content = (
     <>
       <span class="plate-and-name">
@@ -90,14 +90,12 @@ function JobCard({ job, status, inFront, address }: JobCardProps): JSX.Element {
       </span>
       <span>
         {job.problem}
-        {status !== "waiting" &&
-          job.repairMechanic !== null &&
-          ` · ${text.queue.repairedBy(job.repairMechanic)}`}
+        {job.repairMechanic !== null && ` · ${text.queue.repairedBy(job.repairMechanic.name)}`}
       </span>
-      {status === "waiting" && (
+      {inFront !== null && (
         <span>
           {text.inFront(inFront)}
-          {job.namedMechanic !== null && ` · ${text.queue.onlyFor(job.namedMechanic)}`}
+          {job.namedMechanic !== null && ` · ${text.queue.onlyFor(job.namedMechanic.name)}`}
         </span>
       )}
     </>

@@ -2,8 +2,9 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isOpenState, type JobState } from "../../shared/job.ts";
 import { formatPlate } from "../../shared/plate.ts";
+import { numberInFront } from "../../shared/queue-rules.ts";
 import { text } from "../text.ts";
-import { numberInFront, type Job, type JobEvent } from "./job.ts";
+import type { Job, JobEvent } from "./job.ts";
 import { Question, StatusWord } from "./parts.tsx";
 import { formatTime } from "./shop-time.ts";
 import { StatusButtons } from "./status-buttons.tsx";
@@ -27,6 +28,7 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
   const { job, jobs, now, isFrontDesk, canChangeStatus, onChangeStatus } = props;
   const [asks, setAsks] = useState(false);
   const plate = formatPlate(job.plate);
+  const inFront = numberInFront(job, jobs);
   const canUndoCollection =
     job.status === "collected" &&
     job.closingTime !== null &&
@@ -39,7 +41,7 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
       <p role="status">
         <StatusWord status={job.status} />
       </p>
-      {job.status === "waiting" && <p>{text.inFront(numberInFront(job, jobs))}</p>}
+      {inFront !== null && <p>{text.inFront(inFront)}</p>}
       {canChangeStatus && (
         <StatusButtons status={job.status} isFrontDesk={isFrontDesk} onChange={onChangeStatus} />
       )}
@@ -50,9 +52,9 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         <dt>{text.problem}</dt>
         <dd>{job.problem}</dd>
         <dt>{text.job.namedMechanic}</dt>
-        <dd>{job.namedMechanic ?? text.jobForm.anyMechanic}</dd>
+        <dd>{job.namedMechanic?.name ?? text.jobForm.anyMechanic}</dd>
         <dt>{text.job.repairMechanic}</dt>
-        <dd>{job.repairMechanic ?? text.job.nobodyYet}</dd>
+        <dd>{job.repairMechanic?.name ?? text.job.nobodyYet}</dd>
       </dl>
 
       {isFrontDesk && isOpenState(job.status) && (

@@ -1,7 +1,7 @@
-import { maxLength, type NewJob } from "../shared/job.ts";
+import { maxLength, type NewJob, type TakeNextRequest } from "../shared/job.ts";
 import { hasPlateLength, normalizePlate } from "../shared/plate.ts";
-import { canAddJobs } from "../shared/staff.ts";
-import { addJob, listOpenJobs } from "./jobs.ts";
+import { canAddJobs, canTakeJobs } from "../shared/staff.ts";
+import { addJob, listOpenJobs, takeNext } from "./jobs.ts";
 import { findSender, listStaff } from "./staff.ts";
 
 export default {
@@ -22,6 +22,9 @@ async function answer(request: Request, env: Env): Promise<Response> {
       if (request.method === "GET") return Response.json({ jobs: await listOpenJobs(env.DB) });
       if (request.method === "POST") return answerNewJob(request, env);
       return methodNotAllowed("GET, POST");
+    case "/api/jobs/take-next":
+      if (request.method === "POST") return answerTakeNext(request, env);
+      return methodNotAllowed("POST");
     // The sign-in will replace this list. It lets a tester select who they are.
     case "/api/sample-staff":
       if (request.method === "GET") return Response.json({ staff: await listStaff(env.DB) });
@@ -43,15 +46,41 @@ async function answerNewJob(request: Request, env: Env): Promise<Response> {
     : Response.json({ error: outcome, job }, { status: 409 });
 }
 
-/** Returns `undefined` if a value is missing or wrong. */
-async function readNewJob(request: Request): Promise<NewJob | undefined> {
-  let body: unknown;
+async function answerTakeNext(request: Request, env: Env): Promise<Response> {
+  const sender = await findSender(env.DB, request);
+  if (sender === null || !canTakeJobs(sender)) return failure(403, "not_permitted");
+  const input = await readTakeNextRequest(request);
+  if (input === undefined) return failure(400, "wrong_data");
+
+  const result = await takeNext(env.DB, input, sender, new Date());
+  if (result.outcome === "taken") return Response.json(result.job);
+  const { outcome: error, ...data } = result;
+  return Response.json({ error, ...data }, { status: 409 });
+}
+
+/** Returns `undefined` if the request has no object. */
+async function readBody(request: Request): Promise<object | undefined> {
   try {
-    body = await request.json();
+    const body: unknown = await request.json();
+    return typeof body === "object" && body !== null ? body : undefined;
   } catch {
     return undefined;
   }
-  if (typeof body !== "object" || body === null) return undefined;
+}
+
+/** Returns `undefined` if a value is missing or wrong. */
+async function readTakeNextRequest(request: Request): Promise<TakeNextRequest | undefined> {
+  const body = await readBody(request);
+  if (body === undefined) return undefined;
+  const requestNumber = readText(body, "requestNumber");
+  if (!isRequestNumber(requestNumber)) return undefined;
+  return { requestNumber, acceptsOneMore: isTrue(body, "acceptsOneMore") };
+}
+
+/** Returns `undefined` if a value is missing or wrong. */
+async function readNewJob(request: Request): Promise<NewJob | undefined> {
+  const body = await readBody(request);
+  if (body === undefined) return undefined;
   const earlierRequestNumbers = readEarlierRequestNumbers(body);
   if (earlierRequestNumbers === undefined) return undefined;
 
@@ -61,7 +90,7 @@ async function readNewJob(request: Request): Promise<NewJob | undefined> {
     problem: readText(body, "problem"),
     requestNumber: readText(body, "requestNumber"),
     earlierRequestNumbers,
-    acceptsSecondJob: "acceptsSecondJob" in body && body.acceptsSecondJob === true,
+    acceptsSecondJob: isTrue(body, "acceptsSecondJob"),
   };
   const isCorrect =
     hasPlateLength(input.plate) &&
@@ -79,6 +108,10 @@ function isRequestNumber(value: unknown): value is string {
 function readEarlierRequestNumbers(body: object): readonly string[] | undefined {
   const value: unknown = "earlierRequestNumbers" in body ? body.earlierRequestNumbers : [];
   return Array.isArray(value) && value.every(isRequestNumber) ? value : undefined;
+}
+
+function isTrue(body: object, name: string): boolean {
+  return Object.entries(body).some(([key, value]) => key === name && value === true);
 }
 
 /** The text without spaces at its ends, or an empty text if there is none. */

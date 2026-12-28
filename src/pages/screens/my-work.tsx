@@ -2,30 +2,55 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import type { JobState } from "../../shared/job.ts";
 import { formatPlate } from "../../shared/plate.ts";
+import { jobsToTake } from "../../shared/queue-rules.ts";
+import type { StaffName } from "../../shared/staff.ts";
+import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
-import { jobsToTake, type Job } from "./job.ts";
+import type { Job } from "./job.ts";
 import { Question, StatusWord } from "./parts.tsx";
 import { StatusButtons } from "./status-buttons.tsx";
 
+type WorkJob = Pick<
+  Job,
+  "id" | "plate" | "problem" | "status" | "namedMechanic" | "repairMechanic"
+>;
+
+/** The job that the mechanic still has in repair, if the app must ask about it first. */
+export type JobToAskAbout = Pick<Job, "plate"> | undefined;
+
 interface MyWorkProps {
-  readonly mechanic: string;
-  readonly jobs: readonly Job[];
-  readonly onTakeNext: () => void;
-  readonly onChangeStatus: (jobId: number, status: JobState) => void;
+  readonly mechanic: StaffName;
+  readonly jobs: readonly WorkJob[];
+  /** The last try to take a job is not saved. */
+  readonly hasFailed?: boolean;
+  readonly onTakeNext: (acceptsOneMore: boolean) => JobToAskAbout | Promise<JobToAskAbout>;
+  /** Without this function, the jobs have no buttons. */
+  readonly onChangeStatus?: (jobId: number, status: JobState) => void;
 }
 
-export function MyWork({ mechanic, jobs, onTakeNext, onChangeStatus }: MyWorkProps): JSX.Element {
-  const [asks, setAsks] = useState(false);
-  const ownJobs = jobs.filter((job) => job.repairMechanic === mechanic);
+type TakeState =
+  { readonly step: "ready" | "taking" } | { readonly step: "asking"; readonly plate: string };
+
+export function MyWork(props: MyWorkProps): JSX.Element {
+  const { mechanic, jobs, hasFailed = false, onTakeNext, onChangeStatus } = props;
+  const [state, setState] = useState<TakeState>({ step: "ready" });
+  const ownJobs = jobs.filter((job) => job.repairMechanic?.id === mechanic.id);
   // The job that the mechanic does now is at the top.
   const myJobs = [
     ...ownJobs.filter((job) => job.status === "in_repair"),
     ...ownJobs.filter((job) => job.status === "waiting_for_parts"),
   ];
-  // A job that waits for parts causes no question, because the mechanic is free.
-  const jobInRepair = myJobs.find((job) => job.status === "in_repair");
-  const jobsForMe = jobsToTake(mechanic, jobs).length;
-  const jobsForOthers = jobs.filter((job) => job.status === "waiting").length - jobsForMe;
+  const jobsForMe = jobsToTake(mechanic.id, jobs).length;
+  const waitingJobs = jobs.filter((job) => job.status === "waiting").length;
+
+  async function takeNext(acceptsOneMore: boolean): Promise<void> {
+    setState({ step: "taking" });
+    const jobInRepair = await onTakeNext(acceptsOneMore);
+    ignoreTaps();
+    setState(
+      jobInRepair === undefined ? { step: "ready" } : { step: "asking", plate: jobInRepair.plate },
+    );
+  }
 
   return (
     <>
@@ -35,19 +60,23 @@ export function MyWork({ mechanic, jobs, onTakeNext, onChangeStatus }: MyWorkPro
           <button
             type="button"
             class="main-action"
-            onClick={() => {
-              if (jobInRepair === undefined) onTakeNext();
-              else setAsks(true);
-            }}
+            disabled={state.step === "taking"}
+            onClick={() => void takeNext(false)}
           >
-            {text.myWork.takeNext}
+            {state.step === "taking" ? text.myWork.saving : text.myWork.takeNext}
           </button>
+          {hasFailed && state.step === "ready" && (
+            <p class="error" role="alert">
+              {text.myWork.notSaved}
+            </p>
+          )}
           <p>{text.myWork.waitingForYou(jobsForMe)}</p>
         </>
       ) : (
         <p>
           {text.myWork.nothingWaits}
-          {jobsForOthers > 0 && ` ${text.myWork.waitingForOthers(jobsForOthers)}`}
+          {/* No job waits for this mechanic, so all of them are for others. */}
+          {waitingJobs > 0 && ` ${text.myWork.waitingForOthers(waitingJobs)}`}
         </p>
       )}
 
@@ -57,26 +86,25 @@ export function MyWork({ mechanic, jobs, onTakeNext, onChangeStatus }: MyWorkPro
           <h2 class="plate">{formatPlate(job.plate)}</h2>
           <StatusWord status={job.status} />
           <span>{job.problem}</span>
-          <StatusButtons
-            status={job.status}
-            isFrontDesk={false}
-            onChange={(status) => {
-              onChangeStatus(job.id, status);
-            }}
-          />
+          {onChangeStatus !== undefined && (
+            <StatusButtons
+              status={job.status}
+              isFrontDesk={false}
+              onChange={(status) => {
+                onChangeStatus(job.id, status);
+              }}
+            />
+          )}
         </article>
       ))}
 
-      {asks && jobInRepair !== undefined && (
+      {state.step === "asking" && (
         <Question
-          question={text.myWork.takeOneMore(formatPlate(jobInRepair.plate))}
+          question={text.myWork.takeOneMore(formatPlate(state.plate))}
           yes={text.myWork.yes}
-          onYes={() => {
-            setAsks(false);
-            onTakeNext();
-          }}
+          onYes={() => void takeNext(true)}
           onNo={() => {
-            setAsks(false);
+            setState({ step: "ready" });
           }}
         />
       )}

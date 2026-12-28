@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import type { JobState } from "../../shared/job.ts";
+import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 
 /** The word always stands beside the color, because a color alone is not information. */
@@ -54,6 +55,9 @@ export function Question(props: QuestionProps): JSX.Element {
   const noteId = `${questionId}-note`;
   useEffect(() => {
     dialogRef.current?.showModal();
+    ignoreTaps();
+    // What is behind the question must not get the second tap on its buttons.
+    return ignoreTaps;
   }, []);
 
   return (

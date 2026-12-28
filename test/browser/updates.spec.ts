@@ -6,8 +6,14 @@ const waiting = {
   customerName: "Pak Yanto",
   problem: "Servis rutin",
   status: "waiting",
+  namedMechanic: null,
+  repairMechanic: null,
 };
-const inRepair = { ...waiting, status: "in_repair" };
+const inRepair = {
+  ...waiting,
+  status: "in_repair",
+  repairMechanic: { id: 3, name: "Agus" },
+};
 const newJob = { ...waiting, id: 2, plate: "D1234ABC" };
 
 function group(page: Page, status: string) {

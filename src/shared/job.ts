@@ -1,3 +1,5 @@
+import type { StaffName } from "./staff.ts";
+
 /** In the order of the queue screen and the TV. */
 export const openStates = ["ready", "in_repair", "waiting_for_parts", "waiting"] as const;
 
@@ -20,6 +22,9 @@ export interface QueueJob {
   readonly customerName: string | null;
   readonly problem: string;
   readonly status: OpenState;
+  readonly namedMechanic: StaffName | null;
+  /** `null` as long as the job waits. */
+  readonly repairMechanic: StaffName | null;
 }
 
 /** The data of a new job, as the pages send it to the server. */
@@ -33,6 +38,14 @@ export interface NewJob {
   readonly earlierRequestNumbers: readonly string[];
   /** The front desk knows that the plate already has an open job. */
   readonly acceptsSecondJob: boolean;
+}
+
+/** The data of the button "take next". The server selects the job. */
+export interface TakeNextRequest {
+  /** The phone makes this number. The server does the same request one time only. */
+  readonly requestNumber: string;
+  /** The mechanic knows that they still have a job in repair. */
+  readonly acceptsOneMore: boolean;
 }
 
 /** The largest number of characters that the app saves. */
