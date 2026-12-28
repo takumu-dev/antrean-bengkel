@@ -64,6 +64,18 @@ test("a plate with an unusual shape gives a note, but the app saves it", async (
   await expect(card(page, "7654321")).toBeVisible();
 });
 
+test("the widest plate fits in the form on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openForm(page);
+  await fillForm(page, "WWWWWWWWWWWW");
+
+  const hiddenWidth = await page
+    .getByLabel("Nomor plat")
+    .evaluate((input) => input.scrollWidth - input.clientWidth);
+
+  expect(hiddenWidth).toBe(0);
+});
+
 test("a plate with an open job gives a question, and the front desk can continue", async ({
   page,
   request,

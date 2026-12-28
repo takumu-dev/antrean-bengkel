@@ -320,7 +320,8 @@ textarea {
 }
 
 input.plate {
-  font-size: 1.5rem;
+  /* On a small phone, 12 wide letters must fit in the input. */
+  font-size: min(1.5rem, 6.75vw);
   text-transform: uppercase;
 }
 
