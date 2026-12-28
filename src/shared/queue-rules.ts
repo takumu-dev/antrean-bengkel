@@ -1,0 +1,39 @@
+import type { JobState } from "./job.ts";
+
+/** The part of a job that gives its place in the queue. */
+export interface Place {
+  /** A higher number has a later place in the queue order. */
+  readonly id: number;
+  readonly status: JobState;
+  readonly namedMechanic: { readonly id: number } | null;
+}
+
+/**
+ * Section 5.2 of the specification: the waiting jobs that must start before this job. A job that does
+ * not wait has no number in front.
+ */
+export function numberInFront(job: Place, jobs: readonly Place[]): number | null {
+  if (job.status !== "waiting") return null;
+  return jobs.filter(
+    (other) =>
+      other.status === "waiting" &&
+      other.id < job.id &&
+      (other.namedMechanic === null || other.namedMechanic.id === job.namedMechanic?.id),
+  ).length;
+}
+
+/**
+ * The waiting jobs that this mechanic can take, in queue order. "Take next" gives the first one. The
+ * server has the same rule in SQL, because two mechanics can press at the same time.
+ */
+export function jobsToTake<Job extends Place>(
+  mechanicId: number,
+  jobs: readonly Job[],
+): readonly Job[] {
+  return jobs
+    .filter(
+      ({ status, namedMechanic }) =>
+        status === "waiting" && (namedMechanic === null || namedMechanic.id === mechanicId),
+    )
+    .sort((first, second) => first.id - second.id);
+}

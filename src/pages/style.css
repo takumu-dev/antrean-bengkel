@@ -139,6 +139,11 @@ button:disabled {
   margin: 0;
 }
 
+/* See ignore-taps.ts. The page can still move, and the keyboard still works. */
+.ignores-taps {
+  pointer-events: none;
+}
+
 :focus-visible {
   outline: 3px solid #1d4ed8;
   outline-offset: 2px;
@@ -507,10 +512,13 @@ h1.plate {
 }
 
 /* It stays on the screen while the list moves. */
-.connection-lost {
+.page-end {
   position: sticky;
   z-index: 1;
   bottom: 0;
+}
+
+.connection-lost {
   margin: 0;
   padding: 0.75rem 1rem;
   background: #b91c1c;
@@ -520,8 +528,6 @@ h1.plate {
 }
 
 nav {
-  position: sticky;
-  bottom: 0;
   display: flex;
   justify-content: center;
   border-top: 1px solid #d1d5db;

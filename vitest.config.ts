@@ -8,5 +8,5 @@ export default defineConfig({
       miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations("migrations") } },
     })),
   ],
-  test: { include: ["test/api/**/*.test.ts"] },
+  test: { include: ["test/{api,rules}/**/*.test.ts"] },
 });

@@ -1,5 +1,7 @@
 import { isOpenState, type JobState } from "../../shared/job.ts";
-import { jobsToTake, type Job, type JobEvent, type JobInput } from "../screens/job.ts";
+import { jobsToTake } from "../../shared/queue-rules.ts";
+import type { StaffName } from "../../shared/staff.ts";
+import type { Job, JobEvent, JobInput } from "../screens/job.ts";
 import type { Correction } from "../screens/job-form.tsx";
 import type { DayReport } from "../screens/report.tsx";
 import { dayOf } from "../screens/shop-time.ts";
@@ -39,11 +41,11 @@ export function nextJobId(shop: SampleShop): number {
   return Math.max(...shop.jobs.map((job) => job.id)) + 1;
 }
 
-export function takeNext(shop: SampleShop, mechanic: string): SampleShop {
-  const next = jobsToTake(mechanic, shop.jobs)[0];
+export function takeNext(shop: SampleShop, mechanic: StaffName): SampleShop {
+  const next = jobsToTake(mechanic.id, shop.jobs)[0];
   if (next === undefined) return shop;
   return changeJob(shop, next.id, (job) => ({
-    ...setStatus(job, "in_repair", mechanic),
+    ...setStatus(job, "in_repair", mechanic.name),
     repairMechanic: mechanic,
   }));
 }
@@ -104,7 +106,7 @@ export function reportOf(shop: SampleShop, day: string): DayReport {
   const repairs = shop.jobs.filter(
     (job) => job.status !== "cancelled" && job.readyTime !== null && dayOf(job.readyTime) === day,
   );
-  const names = [...new Set(repairs.map((job) => job.repairMechanic ?? ""))].sort();
+  const names = [...new Set(repairs.map((job) => job.repairMechanic?.name ?? ""))].sort();
   return {
     collected: shop.jobs.filter(
       (job) =>
@@ -112,7 +114,7 @@ export function reportOf(shop: SampleShop, day: string): DayReport {
     ).length,
     repairsByMechanic: names.map((name) => ({
       name,
-      count: repairs.filter((job) => job.repairMechanic === name).length,
+      count: repairs.filter((job) => job.repairMechanic?.name === name).length,
     })),
   };
 }

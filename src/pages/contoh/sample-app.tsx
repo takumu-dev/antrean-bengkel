@@ -6,6 +6,7 @@ import { Customer } from "../screens/customer.tsx";
 import { JobDetail } from "../screens/job-detail.tsx";
 import { AddJob, CorrectJob } from "../screens/job-form.tsx";
 import { MyWork } from "../screens/my-work.tsx";
+import { Navigation } from "../screens/navigation.tsx";
 import { BackButton } from "../screens/parts.tsx";
 import { QrCodeScreen } from "../screens/qr-code.tsx";
 import { Queue } from "../screens/queue.tsx";
@@ -15,6 +16,7 @@ import { addDays, dayOf } from "../screens/shop-time.ts";
 import { SignIn } from "../screens/sign-in.tsx";
 import { AddStaff, StaffDetail, StaffList } from "../screens/staff.tsx";
 import { Tv } from "../screens/tv.tsx";
+import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 import {
   customerAddress,
@@ -74,33 +76,25 @@ export function SampleApp(): JSX.Element {
         {"screen" in address && screensWithBack.includes(address.screen) && (
           <BackButton firstAddress={staffAddress(address.role, navigation[address.role][0])} />
         )}
-        <Screen address={address} shop={shop} changeShop={setShop} />
+        <Screen
+          address={address}
+          shop={shop}
+          changeShop={(change) => {
+            setShop(change);
+            ignoreTaps();
+          }}
+        />
       </main>
       {"screen" in address && address.screen !== "sign-in" && (
-        <Navigation role={address.role} screen={address.screen} />
+        <div class="page-end">
+          <Navigation
+            screens={navigation[address.role]}
+            current={address.screen}
+            addressOf={(screen) => staffAddress(address.role, screen)}
+          />
+        </div>
       )}
     </div>
-  );
-}
-
-interface NavigationProps {
-  readonly role: StaffRole;
-  readonly screen: StaffScreen;
-}
-
-function Navigation({ role, screen }: NavigationProps): JSX.Element {
-  return (
-    <nav>
-      {navigation[role].map((item) => (
-        <a
-          key={item}
-          href={staffAddress(role, item)}
-          aria-current={item === screen ? "page" : undefined}
-        >
-          {text.navigation[item]}
-        </a>
-      ))}
-    </nav>
   );
 }
 
@@ -152,7 +146,7 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
   const isFrontDesk = role !== "mechanic";
   const mechanics = shop.staff
     .filter((member) => member.roles.includes("mechanic") && !member.accessStopped)
-    .map((member) => member.name);
+    .map(({ id, name }) => ({ id, name }));
   const job = shop.jobs.find(({ id }) => id === Number(value));
   const member = shop.staff.find(({ id }) => id === Number(value));
 
@@ -175,7 +169,7 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
     case "sign-in":
       return (
         <SignIn
-          lastName={person}
+          lastName={person.name}
           note={text.sample.anyPin}
           onSignIn={() => {
             window.location.hash = addressOf(navigation[role][0]);
@@ -189,11 +183,19 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
         <MyWork
           mechanic={person}
           jobs={shop.jobs}
-          onTakeNext={() => {
+          onTakeNext={({ acceptsOneMore }) => {
+            const jobInRepair = shop.jobs.find(
+              ({ status, repairMechanic }) =>
+                status === "in_repair" && repairMechanic?.id === person.id,
+            );
+            if (jobInRepair !== undefined && !acceptsOneMore) {
+              return { outcome: "has_job_in_repair", job: jobInRepair };
+            }
             changeShop((old) => takeNext(old, person));
+            return { outcome: "taken" };
           }}
           onChangeStatus={(jobId, status) => {
-            changeShop((old) => changeStatus(old, jobId, status, person));
+            changeShop((old) => changeStatus(old, jobId, status, person.name));
           }}
         />
       );
@@ -208,7 +210,7 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
             if (openJob !== undefined && !acceptsSecondJob) {
               return { outcome: "plate_has_open_job", job: openJob };
             }
-            changeShop((old) => addJob(old, input, person));
+            changeShop((old) => addJob(old, input, person.name));
             // "Back" must not open the form again.
             window.location.replace(addressOf("qr", nextJobId(shop)));
             return { outcome: "saved" };
@@ -223,11 +225,11 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
           jobs={shop.jobs}
           now={sampleNow}
           isFrontDesk={isFrontDesk}
-          canChangeStatus={isFrontDesk || job.repairMechanic === person}
+          canChangeStatus={isFrontDesk || job.repairMechanic?.id === person.id}
           correctAddress={addressOf("correct", job.id)}
           qrCodeAddress={addressOf("qr", job.id)}
           onChangeStatus={(status) => {
-            changeShop((old) => changeStatus(old, job.id, status, person));
+            changeShop((old) => changeStatus(old, job.id, status, person.name));
           }}
         />
       );
@@ -238,7 +240,7 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
           job={job}
           mechanics={mechanics}
           onCorrect={(correction) => {
-            changeShop((old) => correctJob(old, job.id, correction, person));
+            changeShop((old) => correctJob(old, job.id, correction, person.name));
             window.location.replace(jobAddress(job.id));
           }}
         />

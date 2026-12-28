@@ -60,6 +60,8 @@ export const text = {
     takeOneMore: (plate: string) =>
       `${plate} masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?`,
     yes: "Ya, kerjakan",
+    saving: "Menyimpan…",
+    notSaved: "Belum tersimpan. Periksa koneksi internet, lalu coba lagi.",
   },
 
   jobForm: {

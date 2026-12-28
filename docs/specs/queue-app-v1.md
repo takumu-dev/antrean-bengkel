@@ -141,6 +141,8 @@ These statements must always be true:
 - **Two mechanics press at the same time.** Each one gets a different job. If only one job is left, the second mechanic sees that no job waits for them.
 - **The mechanic still has a job in repair.** The app shows the plate of that job and asks "Are you sure?". The mechanic can then take one more job. A job with status waiting for parts does not cause this question, because the mechanic is free.
 - **No permitted job waits.** The app says so. It also says how many jobs wait for other mechanics.
+- **The mechanic taps two times.** After a change or a new question, the page ignores all taps for 1 second. Without this rule, the second tap can press what is now at the same place, for example a button of a different motorcycle.
+- **The answer is lost.** The next tap sends the same request again, so the mechanic does not get a second job. If the list shows the new job before the next tap, that tap is a new request.
 
 ### 5.4 Add a job
 

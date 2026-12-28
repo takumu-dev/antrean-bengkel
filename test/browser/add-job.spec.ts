@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test";
 import { findProblems } from "./find-problems.ts";
 
 const waitingGroup = /^Menunggu \(\d+\)$/;
@@ -87,6 +94,37 @@ test("a plate with an open job gives a question, and the front desk can continue
   await formButton(page).click();
   await question.getByRole("button", { name: "Ya, tambahkan" }).click();
   await expect(card(page, "F 1234 AA")).toHaveCount(2);
+});
+
+test("the second of two fast taps does not answer the question or open the form again", async ({
+  page,
+  request,
+}) => {
+  /** A finger does not wait until a button is ready. */
+  async function tap(target: Locator): Promise<void> {
+    const box = await target.boundingBox();
+    if (box === null) throw new Error("There is nothing to tap");
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  }
+  const pause = page.locator("html.ignores-taps");
+  await openForm(page);
+  await fillForm(page, "F 9292 AA");
+  await formButton(page).click();
+  await expect(card(page, "F 9292 AA")).toBeVisible();
+  await tap(page.getByRole("link", { name: "Tambah motor" }));
+  await expect(pause).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
+
+  await openForm(page);
+  await fillForm(page, "F 9292 AA");
+  await formButton(page).click();
+  const yes = page.getByRole("dialog").getByRole("button", { name: "Ya, tambahkan" });
+  await expect(yes).toBeVisible();
+  await tap(yes);
+  await expect(pause).toHaveCount(0);
+
+  await expect(yes).toBeVisible();
+  expect(await countJobs(request, "F9292AA")).toBe(1);
 });
 
 test("without a connection the app says that the job is not saved, and keeps the text", async ({
