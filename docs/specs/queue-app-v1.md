@@ -222,18 +222,18 @@ A job counts one time, on the last day on which it reached ready. If the front d
 
 ## 7. Screens
 
-| Screen   | Indonesian title  | Users             | Main content                                                                        |
-| -------- | ----------------- | ----------------- | ----------------------------------------------------------------------------------- |
-| Sign-in  | Masuk             | Staff             | Name, PIN                                                                           |
-| Queue    | Antrean           | Staff             | Open jobs in groups by status. Waiting jobs in queue order with the number in front |
-| My work  | Pekerjaan saya    | Mechanic          | The button "take next", and the jobs of this mechanic                               |
-| Add      | Tambah motor      | Front desk        | Plate, name, problem, named mechanic (optional)                                     |
-| Job      | Detail motor      | Staff             | Data, status buttons, job history. Front desk: correct, cancel, QR code             |
-| TV       | (no title)        | Waiting room      | Plate and status                                                                    |
-| Customer | Status motor Anda | Customer          | Plate, status, number in front                                                      |
-| Report   | Laporan harian    | Owner             | Numbers of one day, buttons for the day before and after                            |
-| Search   | Cari motor        | Owner, front desk | Plate search                                                                        |
-| Staff    | Karyawan          | Owner             | Staff, roles, new PIN, stop sign-in, remove, TV address                             |
+| Screen   | Indonesian title  | Users             | Main content                                                                                                |
+| -------- | ----------------- | ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| Sign-in  | Masuk             | Staff             | Name, PIN                                                                                                   |
+| Queue    | Antrean           | Staff             | Open jobs in groups by status, with the customer name. Waiting jobs in queue order with the number in front |
+| My work  | Pekerjaan saya    | Mechanic          | The button "take next", and the jobs of this mechanic                                                       |
+| Add      | Tambah motor      | Front desk        | Plate, name, problem, named mechanic (optional)                                                             |
+| Job      | Detail motor      | Staff             | Data, status buttons, job history. Front desk: correct, cancel, QR code                                     |
+| TV       | (no title)        | Waiting room      | Plate and status                                                                                            |
+| Customer | Status motor Anda | Customer          | Plate, status, number in front                                                                              |
+| Report   | Laporan harian    | Owner             | Numbers of one day, buttons for the day before and after                                                    |
+| Search   | Cari motor        | Owner, front desk | Plate search                                                                                                |
+| Staff    | Karyawan          | Owner             | Staff, roles, new PIN, stop sign-in, remove, TV address                                                     |
 
 Status words:
 
@@ -252,7 +252,9 @@ Rules for all screens:
 - Buttons are 48 px high or more. Text contrast is 4.5 to 1 or more.
 - All Indonesian text is in one file, so that a person can check it without the code.
 
-**TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. If all jobs do not fit, the page shows the next part after 10 seconds.
+**Queue.** The groups have the same order as the TV. The cards are small, because the shop has about 25 motorcycles a day. On a phone, the groups are below each other. A button for each status, with the number of its jobs, goes to its group. On the laptop, the groups are beside each other and need no buttons.
+
+**TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. There is always space between a plate and its status, also for the widest plate. If all jobs do not fit, the page shows the next part after 10 seconds.
 
 **Updates.** Staff pages and the TV ask the server for new data each 10 seconds. The customer page asks each 30 seconds. A page that is not visible does not ask. When it becomes visible again, it asks immediately.
 

@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useId } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { formatPlate } from "../plate.ts";
 import { text } from "../text.ts";
 import { numberInFront, openStates, type Job, type OpenState } from "./job.ts";
@@ -12,52 +12,86 @@ interface QueueProps {
 }
 
 export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element {
+  const groupsRef = useRef<HTMLDivElement>(null);
+  const groups = openStates.map((status) => {
+    const groupJobs = jobs.filter((job) => job.status === status);
+    return { status, groupJobs, title: text.queue.group(text.status[status], groupJobs.length) };
+  });
+
   return (
     <>
-      <h1>{text.queue.title}</h1>
-      {addAddress !== undefined && (
-        <a class="button" href={addAddress}>
-          {text.queue.add}
-        </a>
-      )}
-      <div class="groups">
-        {openStates.map((status) => (
-          <Group key={status} status={status} jobs={jobs} jobAddress={jobAddress} />
+      <div class="title-row">
+        <h1>{text.queue.title}</h1>
+        {addAddress !== undefined && (
+          <a class="button" href={addAddress}>
+            {text.queue.add}
+          </a>
+        )}
+      </div>
+      {/* The groups are below each other on a phone, and the last group can be far down. */}
+      <div class="status-buttons">
+        {groups.map(({ status, groupJobs, title }) => (
+          <button
+            key={status}
+            type="button"
+            class={`second ${status}`}
+            disabled={groupJobs.length === 0}
+            onClick={() => {
+              groupsRef.current?.querySelector(`.${status}`)?.scrollIntoView();
+            }}
+          >
+            {title}
+          </button>
         ))}
+      </div>
+      <div class="groups" ref={groupsRef}>
+        {groups
+          .filter(({ groupJobs }) => groupJobs.length > 0)
+          .map(({ status, groupJobs, title }) => (
+            <section key={status} class={status} aria-label={title}>
+              <h2 class="status-word">{title}</h2>
+              {groupJobs.map((job) => (
+                <JobCard
+                  key={job.id}
+                  job={job}
+                  status={status}
+                  inFront={numberInFront(job, jobs)}
+                  address={jobAddress(job.id)}
+                />
+              ))}
+            </section>
+          ))}
       </div>
     </>
   );
 }
 
-interface GroupProps {
+interface JobCardProps {
+  readonly job: Job;
   readonly status: OpenState;
-  readonly jobs: readonly Job[];
-  readonly jobAddress: (jobId: number) => string;
+  readonly inFront: number;
+  readonly address: string;
 }
 
-function Group({ status, jobs, jobAddress }: GroupProps): JSX.Element | null {
-  const headingId = useId();
-  const groupJobs = jobs.filter((job) => job.status === status);
-  if (groupJobs.length === 0) return null;
-
+function JobCard({ job, status, inFront, address }: JobCardProps): JSX.Element {
   return (
-    <section class={status} aria-labelledby={headingId}>
-      <h2 id={headingId} class="status-word">
-        {text.queue.group(text.status[status], groupJobs.length)}
-      </h2>
-      {groupJobs.map((job) => (
-        <a key={job.id} class="card" href={jobAddress(job.id)}>
-          <strong class="plate">{formatPlate(job.plate)}</strong>
-          <span>{job.problem}</span>
-          {job.repairMechanic !== null && <span>{text.queue.repairedBy(job.repairMechanic)}</span>}
-          {status === "waiting" && (
-            <span>
-              {text.inFront(numberInFront(job, jobs))}
-              {job.namedMechanic !== null && ` · ${text.queue.onlyFor(job.namedMechanic)}`}
-            </span>
-          )}
-        </a>
-      ))}
-    </section>
+    <a class="card small" href={address}>
+      <span class="plate-and-name">
+        <strong class="plate">{formatPlate(job.plate)}</strong>
+        <span class="name">{job.customerName}</span>
+      </span>
+      <span>
+        {job.problem}
+        {status !== "waiting" &&
+          job.repairMechanic !== null &&
+          ` · ${text.queue.repairedBy(job.repairMechanic)}`}
+      </span>
+      {status === "waiting" && (
+        <span>
+          {text.inFront(inFront)}
+          {job.namedMechanic !== null && ` · ${text.queue.onlyFor(job.namedMechanic)}`}
+        </span>
+      )}
+    </a>
   );
 }

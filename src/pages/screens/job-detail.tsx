@@ -43,7 +43,7 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         <StatusButtons status={job.status} isFrontDesk={isFrontDesk} onChange={onChangeStatus} />
       )}
 
-      <dl>
+      <dl class="data">
         <dt>{text.customerName}</dt>
         <dd>{job.customerName ?? text.job.nameDeleted}</dd>
         <dt>{text.problem}</dt>

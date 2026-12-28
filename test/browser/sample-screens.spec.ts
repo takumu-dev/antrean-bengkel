@@ -48,6 +48,27 @@ test("the queue shows the open jobs by status, and the number in front of each w
   ]);
 });
 
+test("the queue cards are small and show the customer name", async ({ page }) => {
+  await signInAs(page, "Meja depan");
+  await expect(job(page, "B 3817 KTR")).toContainText("Pak Darma");
+  for (const card of await page.getByRole("region").getByRole("link").all()) {
+    const box = await card.boundingBox();
+    expect(box?.height).toBeLessThanOrEqual(92);
+  }
+});
+
+test("on a phone, a button for each status goes to its jobs", async ({ page }) => {
+  await signInAs(page, "Meja depan");
+  const firstWaitingJob = job(page, "AG 5540 YV");
+  await expect(firstWaitingJob).not.toBeInViewport();
+  await page.getByRole("button", { name: "Menunggu (6)" }).click();
+  await expect(firstWaitingJob).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("heading", { name: "Menunggu (6)" })).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(page.getByRole("button", { name: "Menunggu (6)" })).toBeHidden();
+});
+
 test("the front desk adds a motorcycle, and gets a QR code of the customer page", async ({
   page,
 }) => {
@@ -269,6 +290,41 @@ test("the owner adds and removes a staff member", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Ya, hapus" }).click();
   await expect(heading(page, "Karyawan")).toBeVisible();
   await expect(page.getByRole("link", { name: "Seno" })).toBeHidden();
+});
+
+test("on the TV, the widest plates do not touch their status", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signInAs(page, "Meja depan");
+  for (const plate of ["WW 8888 WWW", "WWWWWWWWWWWW"]) {
+    await page.getByRole("link", { name: "Antrean" }).click();
+    await page.getByRole("link", { name: "Tambah motor" }).click();
+    await page.getByLabel("Nomor plat").fill(plate);
+    await page.getByLabel("Nama pelanggan").fill("Bu Tuti");
+    await page.getByLabel("Keluhan").fill("Ganti oli");
+    await page.getByRole("button", { name: "Tambah motor" }).click();
+    await page.getByRole("link", { name: "Selesai" }).click();
+    await job(page, plate).click();
+    await page.getByRole("link", { name: "Perbaiki data" }).click();
+    await page.getByLabel("Status").selectOption("Menunggu suku cadang");
+    await page.getByLabel("Dikerjakan oleh").selectOption("Joko");
+    await page.getByRole("button", { name: "Simpan" }).click();
+    await expect(page.getByRole("status")).toHaveText("Menunggu suku cadang");
+  }
+  await page.getByRole("link", { name: "Ganti peran" }).click();
+  await page.getByRole("link", { name: "TV ruang tunggu" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(13);
+
+  const spaces = await page.getByRole("listitem").evaluateAll((items) =>
+    items.map((item) => {
+      const [plate, status] = [...item.children].map((child) => {
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        return range.getBoundingClientRect();
+      });
+      return (status?.left ?? 0) - (plate?.right ?? 0);
+    }),
+  );
+  for (const space of spaces) expect(space).toBeGreaterThanOrEqual(24);
 });
 
 test("the TV and the customer page show no name and no problem", async ({ page }) => {
