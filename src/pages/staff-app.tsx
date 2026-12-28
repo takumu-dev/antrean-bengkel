@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { QueueJob } from "../shared/job.ts";
 import { formatPlate } from "../shared/plate.ts";
 import { canAddJobs, canTakeJobs, type StaffMember } from "../shared/staff.ts";
-import { saveNewJob, takeNextJob } from "./api.ts";
+import { saveNewJob } from "./api.ts";
 import { ignoreTaps } from "./ignore-taps.ts";
 import { AddJob } from "./screens/job-form.tsx";
 import { MyWork } from "./screens/my-work.tsx";
@@ -15,6 +15,7 @@ import { text } from "./text.ts";
 import { useHash } from "./use-hash.ts";
 import { useQueue, type LiveQueue } from "./use-queue.ts";
 import { useSampleStaff } from "./use-sample-staff.ts";
+import { useTakeNext, type TakeNext } from "./use-take-next.ts";
 
 const queueAddress = "#/";
 const addAddress = "#/add";
@@ -26,6 +27,7 @@ const savedMessageMs = 10_000;
 export function StaffApp(): JSX.Element {
   const hash = useHash();
   const queue = useQueue();
+  const take = useTakeNext(queue);
   const { staff, person, select } = useSampleStaff();
   const [savedPlate, setSavedPlate] = useState<string>();
   /** The screen that waits for the answer to a change. */
@@ -60,6 +62,7 @@ export function StaffApp(): JSX.Element {
             key={person.id}
             person={person}
             queue={queue}
+            take={take}
             onSaving={(isWaiting) => {
               setSavingAddress(isWaiting ? myWorkAddress : undefined);
             }}
@@ -168,29 +171,22 @@ function Loading({ title, queue }: LoadingProps): JSX.Element {
 interface MyWorkScreenProps {
   readonly person: StaffMember;
   readonly queue: LiveQueue;
+  readonly take: TakeNext;
   readonly onSaving: (isSaving: boolean) => void;
 }
 
-function MyWorkScreen({ person, queue, onSaving }: MyWorkScreenProps): JSX.Element {
-  // The server does a request with the same number one time only. If an answer is lost, the next try
-  // must not take a second job.
-  const requestNumberRef = useRef<string | undefined>(undefined);
-
+function MyWorkScreen({ person, queue, take, onSaving }: MyWorkScreenProps): JSX.Element {
   if (queue.data === undefined) return <Loading title={text.myWork.title} queue={queue} />;
   return (
     <MyWork
       mechanic={person}
       jobs={queue.data.jobs}
-      onTakeNext={async ({ acceptsOneMore, isSameTry }) => {
-        const requestNumber =
-          (isSameTry ? requestNumberRef.current : undefined) ?? crypto.randomUUID();
-        requestNumberRef.current = requestNumber;
+      hasFailed={take.hasFailed(person)}
+      onTakeNext={async (acceptsOneMore) => {
         onSaving(true);
-        const result = await takeNextJob({ requestNumber, acceptsOneMore }, person.id);
+        const jobInRepair = await take.takeNext(person, acceptsOneMore);
         onSaving(false);
-        if (result.outcome === "taken") queue.showSavedJob(result.job);
-        if (result.outcome === "no_job_waits") queue.showJobs(result.jobs);
-        return result;
+        return jobInRepair;
       }}
     />
   );

@@ -208,6 +208,35 @@ test("a mechanic takes the oldest permitted job, and confirms a second one", asy
   await expect(page.getByRole("article", { name: "AG 5540 YV" })).toBeHidden();
 });
 
+test("the second of two fast taps does not change the next motorcycle", async ({ page }) => {
+  await page.clock.install();
+  await signInAs(page, "Mekanik");
+  await page.getByRole("button", { name: "Kerjakan motor berikutnya" }).click();
+  const taken = page.getByRole("article", { name: "AG 5540 YV" });
+  const next = page.getByRole("article", { name: "N 2718 EKA" });
+  await expect(taken).toBeVisible();
+  const button = taken.getByRole("button", { name: "Selesai, siap diambil" });
+  // This waits until the pause of the first tap is over.
+  await button.click({ trial: true });
+  const box = await button.boundingBox();
+  if (box === null) throw new Error("The button is not on the screen");
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  async function tapSamePlace(): Promise<void> {
+    if (box !== null) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  }
+
+  await tapSamePlace();
+  await expect(taken).toBeHidden();
+  await page.clock.runFor(900);
+  await tapSamePlace();
+  await page.clock.runFor(100);
+  await expect(next).toContainText("Menunggu suku cadang");
+
+  // Without the pause, this place changes the next motorcycle.
+  await tapSamePlace();
+  await expect(next).toContainText("Dikerjakan");
+});
+
 test("a mechanic sees when no permitted job waits, and how many wait for others", async ({
   page,
 }) => {

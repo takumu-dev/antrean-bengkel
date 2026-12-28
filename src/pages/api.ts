@@ -90,7 +90,8 @@ function readProperty(value: unknown, name: string): unknown {
   return Object.entries(value).find(([key]) => key === name)?.[1];
 }
 
-function readJobs(body: unknown): readonly QueueJob[] | undefined {
+/** Returns `undefined` if the answer has no correct list. */
+export function readJobs(body: unknown): readonly QueueJob[] | undefined {
   const jobs = readProperty(body, "jobs");
   return Array.isArray(jobs) && jobs.every(isQueueJob) ? jobs : undefined;
 }
@@ -103,12 +104,12 @@ function isQueueJob(value: unknown): value is QueueJob {
     (typeof customerName === "string" || customerName === null) &&
     typeof readProperty(value, "problem") === "string" &&
     isOpenState(readProperty(value, "status")) &&
-    isMechanic(readProperty(value, "namedMechanic")) &&
-    isMechanic(readProperty(value, "repairMechanic"))
+    isStaffNameOrNull(readProperty(value, "namedMechanic")) &&
+    isStaffNameOrNull(readProperty(value, "repairMechanic"))
   );
 }
 
-function isMechanic(value: unknown): value is StaffName | null {
+function isStaffNameOrNull(value: unknown): value is StaffName | null {
   return value === null || isStaffName(value);
 }
 

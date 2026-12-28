@@ -56,7 +56,7 @@ pnpm run tunnel:stop
 | `src/shared/`  | Types and rules that the server and the pages use |
 | `migrations/`  | The changes of the database, in sequence          |
 | `sample-data/` | Data for the local database                       |
-| `test/`        | Tests of the API and tests in a browser           |
+| `test/`        | Tests of the rules, of the API and in a browser   |
 
 Read more:
 

@@ -2,6 +2,7 @@ import { applyD1Migrations, reset } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import addSampleData from "../../sample-data/shop.sql?raw";
+import { readJobs } from "../../src/pages/api.ts";
 
 // These numbers are in the sample data.
 const owner = 1;
@@ -25,15 +26,16 @@ function readList(address: string): Promise<Response> {
   return exports.default.fetch(`https://queue.test${address}`);
 }
 
-async function readJobs(): Promise<readonly unknown[]> {
+async function fetchJobs(): Promise<readonly unknown[]> {
   const response = await readList("/api/jobs");
   expect(response.status).toBe(200);
-  const { jobs } = await response.json<{ jobs: unknown[] }>();
+  const jobs = readJobs(await response.json());
+  if (jobs === undefined) throw new Error("The server sent no list of jobs");
   return jobs;
 }
 
 async function readNewJobs(): Promise<readonly unknown[]> {
-  return (await readJobs()).slice(sampleJobs);
+  return (await fetchJobs()).slice(sampleJobs);
 }
 
 function sendJob(body: string, staffId: number | string | undefined): Promise<Response> {
@@ -67,7 +69,7 @@ afterEach(async () => {
 test("the list of jobs has the data of the queue cards", async () => {
   await env.DB.exec("UPDATE job SET status = 'in_repair', repair_mechanic_id = 5 WHERE id = 1");
 
-  const jobs = await readJobs();
+  const jobs = await fetchJobs();
 
   expect(jobs).toHaveLength(sampleJobs);
   expect(jobs.slice(0, 2)).toEqual([
@@ -280,7 +282,7 @@ test.each(["collected", "cancelled"])(
   async (status) => {
     await env.DB.prepare("UPDATE job SET status = ? WHERE id = 1").bind(status).run();
 
-    const jobs = await readJobs();
+    const jobs = await fetchJobs();
     expect(jobs).toHaveLength(sampleJobs - 1);
     expect(jobs[0]).toMatchObject({ id: 2 });
     expect((await addJob({ plate: "B1234XYZ" })).status).toBe(201);
@@ -365,11 +367,11 @@ test("no cache keeps the list of jobs", async () => {
 
 test("adding the sample data again keeps the jobs", async () => {
   await addJob();
-  const jobs = await readJobs();
+  const jobs = await fetchJobs();
 
   await env.DB.exec(addSampleData);
 
-  expect(await readJobs()).toEqual(jobs);
+  expect(await fetchJobs()).toEqual(jobs);
 });
 
 test("an error in the server gives an answer without details of the code", async () => {

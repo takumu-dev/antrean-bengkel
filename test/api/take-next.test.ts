@@ -2,6 +2,7 @@ import { applyD1Migrations, reset } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import addSampleData from "../../sample-data/shop.sql?raw";
+import { readJobs } from "../../src/pages/api.ts";
 import { jobsToTake, type Place } from "../../src/shared/queue-rules.ts";
 import { pick, randomFrom, randomQueue } from "../rules/random-queue.ts";
 
@@ -33,9 +34,10 @@ async function takeAll(...staffIds: readonly number[]): Promise<void> {
   }
 }
 
-async function readJobs(): Promise<readonly unknown[]> {
+async function fetchJobs(): Promise<readonly unknown[]> {
   const response = await exports.default.fetch("https://queue.test/api/jobs");
-  const { jobs } = await response.json<{ jobs: unknown[] }>();
+  const jobs = readJobs(await response.json());
+  if (jobs === undefined) throw new Error("The server sent no list of jobs");
   return jobs;
 }
 
@@ -70,7 +72,7 @@ test("a mechanic gets the oldest job, and all people see it", async () => {
     repairMechanic: { id: rian, name: "Rian" },
   };
   expect(await response.json()).toEqual(job);
-  expect((await readJobs())[0]).toEqual(job);
+  expect((await fetchJobs())[0]).toEqual(job);
 });
 
 test("a mechanic gets no job of another named mechanic", async () => {
@@ -128,8 +130,10 @@ test("the server takes the same jobs as the queue rule, in random queues", async
 test("two mechanics who press at the same time get different jobs", async () => {
   const responses = await Promise.all([takeNext(agus), takeNext(rian)]);
 
-  const jobs = await Promise.all(responses.map((response) => response.json<{ id: number }>()));
-  expect(jobs.map(({ id }) => id).sort()).toEqual([1, 3]);
+  const jobs = await Promise.all(responses.map((response) => response.json()));
+  expect(jobs).toHaveLength(2);
+  expect(jobs).toContainEqual(expect.objectContaining({ id: 1 }));
+  expect(jobs).toContainEqual(expect.objectContaining({ id: 3 }));
   expect(await countTaken()).toBe(2);
 });
 
@@ -152,7 +156,7 @@ test("if only jobs for other mechanics wait, the answer has the new list and not
 
   expect(response.status).toBe(409);
   // Two jobs wait, and both are for Joko.
-  expect(await response.json()).toEqual({ error: "no_job_waits", jobs: await readJobs() });
+  expect(await response.json()).toEqual({ error: "no_job_waits", jobs: await fetchJobs() });
   expect(await countTaken()).toBe(4);
 });
 
@@ -211,13 +215,13 @@ test("the same request gives the same answer after the job changed, and changes 
   const requestNumber = crypto.randomUUID();
   const first = await takeNext(rian, { requestNumber });
   await setStatus(1, "ready");
-  const jobs = await readJobs();
+  const jobs = await fetchJobs();
 
   const second = await takeNext(rian, { requestNumber, acceptsOneMore: true });
 
   expect(second.status).toBe(first.status);
   expect(await second.json()).toEqual(await first.json());
-  expect(await readJobs()).toEqual(jobs);
+  expect(await fetchJobs()).toEqual(jobs);
 });
 
 test("the same request does not take its job again when no other job waits", async () => {
@@ -228,7 +232,7 @@ test("the same request does not take its job again when no other job waits", asy
 
   expect((await takeNext(rian, { requestNumber })).status).toBe(200);
 
-  expect((await readJobs()).at(-1)).toMatchObject({ id: 6, status: "ready" });
+  expect((await fetchJobs()).at(-1)).toMatchObject({ id: 6, status: "ready" });
 });
 
 test("the job history says who took the job and when", async () => {

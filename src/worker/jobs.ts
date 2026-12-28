@@ -1,5 +1,5 @@
 import type { NewJob, QueueJob, TakeNextRequest } from "../shared/job.ts";
-import { jobsToTake } from "../shared/queue-rules.ts";
+import { jobInRepairOf, jobsToTake } from "../shared/queue-rules.ts";
 import type { StaffMember, StaffName } from "../shared/staff.ts";
 
 const queueJob = `SELECT id, plate, customer_name AS customerName, problem, status,
@@ -145,9 +145,7 @@ export async function takeNext(
   const takenJob = await findJobOfRequest(db, requestNumber, stateOfTakenJob);
   if (takenJob !== null) return { outcome: "taken", job: takenJob };
   // Without a waiting job, the question about the job in repair makes no sense.
-  const jobInRepair = jobs.find(
-    ({ status, repairMechanic }) => status === "in_repair" && repairMechanic?.id === id,
-  );
+  const jobInRepair = jobInRepairOf(id, jobs);
   return jobInRepair === undefined || jobsToTake(id, jobs).length === 0
     ? { outcome: "no_job_waits", jobs }
     : { outcome: "has_job_in_repair", job: jobInRepair };

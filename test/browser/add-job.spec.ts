@@ -1,12 +1,6 @@
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Locator,
-  type Page,
-  type Route,
-} from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { findProblems } from "./find-problems.ts";
+import { tap } from "./tap.ts";
 
 const waitingGroup = /^Menunggu \(\d+\)$/;
 
@@ -100,31 +94,35 @@ test("the second of two fast taps does not answer the question or open the form 
   page,
   request,
 }) => {
-  /** A finger does not wait until a button is ready. */
-  async function tap(target: Locator): Promise<void> {
-    const box = await target.boundingBox();
-    if (box === null) throw new Error("There is nothing to tap");
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  }
-  const pause = page.locator("html.ignores-taps");
   await openForm(page);
   await fillForm(page, "F 9292 AA");
+  // Only this test moves the time of the page, so that a slow computer changes nothing.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
   await formButton(page).click();
   await expect(card(page, "F 9292 AA")).toBeVisible();
-  await tap(page.getByRole("link", { name: "Tambah motor" }));
-  await expect(pause).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
+  const addLink = page.getByRole("link", { name: "Tambah motor" });
+  await page.clock.runFor(900);
+  await tap(addLink);
+  await page.clock.runFor(100);
+  await expect(page).toHaveURL(/#\/$/);
+  await tap(addLink);
+  await expect(page).toHaveURL(/#\/add$/);
 
-  await openForm(page);
   await fillForm(page, "F 9292 AA");
   await formButton(page).click();
+  // The page opens the question in its next frame, so its time must go on.
+  await expect(page.locator("dialog")).toBeAttached();
+  await page.clock.runFor(100);
   const yes = page.getByRole("dialog").getByRole("button", { name: "Ya, tambahkan" });
   await expect(yes).toBeVisible();
+  await page.clock.runFor(800);
   await tap(yes);
-  await expect(pause).toHaveCount(0);
-
+  await page.clock.runFor(200);
   await expect(yes).toBeVisible();
   expect(await countJobs(request, "F9292AA")).toBe(1);
+  await tap(yes);
+  await expect(card(page, "F 9292 AA")).toHaveCount(2);
 });
 
 test("without a connection the app says that the job is not saved, and keeps the text", async ({

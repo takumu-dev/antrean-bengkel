@@ -1,15 +1,10 @@
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Locator,
-  type Page,
-  type Route,
-} from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import type { QueueJob, TakeNextRequest } from "../../src/shared/job.ts";
 import { formatPlate } from "../../src/shared/plate.ts";
 import { jobsToTake, numberInFront } from "../../src/shared/queue-rules.ts";
+import { readJobs } from "../../src/pages/api.ts";
 import { findProblems } from "./find-problems.ts";
+import { tap } from "./tap.ts";
 
 const agus = { id: 3, name: "Agus" };
 const joko = { id: 4, name: "Joko" };
@@ -47,17 +42,24 @@ async function openMyWork(page: Page, person = "Agus · Mekanik"): Promise<void>
   await expect(page.getByRole("heading", { level: 1, name: "Pekerjaan saya" })).toBeVisible();
 }
 
-/** A finger does not wait until a button is ready. */
-async function tap(page: Page, target: Locator): Promise<void> {
-  const box = await target.boundingBox();
-  if (box === null) throw new Error("There is nothing to tap");
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+async function fetchJobs(request: APIRequestContext): Promise<readonly QueueJob[]> {
+  const response = await request.get("/api/jobs");
+  const jobs = readJobs(await response.json());
+  if (jobs === undefined) throw new Error("The server sent no list of jobs");
+  return jobs;
 }
 
-async function readJobs(request: APIRequestContext): Promise<readonly QueueJob[]> {
-  const response = await request.get("/api/jobs");
-  const { jobs } = (await response.json()) as { jobs: QueueJob[] };
-  return jobs;
+function readRequest(route: Route): TakeNextRequest {
+  const body: unknown = route.request().postDataJSON();
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("requestNumber" in body && typeof body.requestNumber === "string") ||
+    !("acceptsOneMore" in body && typeof body.acceptsOneMore === "boolean")
+  ) {
+    throw new Error("The request is not correct");
+  }
+  return { requestNumber: body.requestNumber, acceptsOneMore: body.acceptsOneMore };
 }
 
 /** Answers for the real server. `take` gets the requests of the button. */
@@ -67,9 +69,7 @@ async function useServer(
   take: (route: Route, request: TakeNextRequest) => Promise<void>,
 ): Promise<void> {
   await page.route("/api/jobs", (route) => route.fulfill({ json: { jobs: server.jobs } }));
-  await page.route("/api/jobs/take-next", (route) =>
-    take(route, route.request().postDataJSON() as TakeNextRequest),
-  );
+  await page.route("/api/jobs/take-next", (route) => take(route, readRequest(route)));
 }
 
 // The tests with the real server share one database, so each one uses a different mechanic.
@@ -78,7 +78,7 @@ test("a job that a mechanic takes shows on a second phone in 12 seconds", async 
   browser,
   request,
 }) => {
-  const jobs = await readJobs(request);
+  const jobs = await fetchJobs(request);
   const next = jobsToTake(agus.id, jobs)[0];
   if (next === undefined) throw new Error("No job waits");
   const later = jobs.filter(({ id, status }) => status === "waiting" && id !== next.id);
@@ -112,7 +112,7 @@ test("two fast taps take one job, and the second tap does not answer the questio
   request,
 }) => {
   async function countJobs(): Promise<number> {
-    const jobs = await readJobs(request);
+    const jobs = await fetchJobs(request);
     return jobs.filter(({ repairMechanic }) => repairMechanic?.id === rian.id).length;
   }
   await openMyWork(page, "Rian · Mekanik, Meja depan");
@@ -126,30 +126,30 @@ test("two fast taps take one job, and the second tap does not answer the questio
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 60_000));
 
-  await tap(page, takeButton(page));
-  await tap(page, page.getByRole("button", { name: /Menyimpan|Kerjakan motor berikutnya/ }));
+  await tap(takeButton(page));
+  await tap(page.getByRole("button", { name: /Menyimpan|Kerjakan motor berikutnya/ }));
   await expect(page.getByRole("article")).toHaveCount(1);
   await page.clock.runFor(900);
-  await tap(page, takeButton(page));
+  await tap(takeButton(page));
   await page.clock.runFor(99);
   expect(await countJobs()).toBe(1);
   expect(requests).toBe(1);
   await expect(page.locator("dialog")).toHaveCount(0);
 
   await page.clock.runFor(1);
-  await tap(page, takeButton(page));
+  await tap(takeButton(page));
   // The page opens the question in its next frame, so its time must go on.
   await expect(page.locator("dialog")).toBeAttached();
   await page.clock.runFor(100);
   await expect(yes).toBeVisible();
-  await tap(page, yes);
+  await tap(yes);
   await page.clock.runFor(800);
-  await tap(page, yes);
+  await tap(yes);
   await expect(question).toBeVisible();
   expect(await countJobs()).toBe(1);
 
   await page.clock.runFor(200);
-  await tap(page, yes);
+  await tap(yes);
   await expect(page.getByRole("article")).toHaveCount(2);
   expect(await countJobs()).toBe(2);
 });
@@ -161,18 +161,26 @@ test("the page ignores the second tap also after the question is closed", async 
     requests += 1;
     await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: own } });
   });
+  await page.clock.install();
   await openMyWork(page);
   await takeButton(page).click();
   const question = page.getByRole("dialog");
   await expect(question).toContainText("B 1234 XYZ masih Anda kerjakan. Yakin");
-  await question.getByRole("button", { name: "Batal" }).click();
-  await expect(question).toBeHidden();
+  const no = question.getByRole("button", { name: "Batal" });
+  await no.click({ trial: true });
+  // The page moves its time only when the test says so, so that a slow computer changes nothing.
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await no.click();
+  await expect(page.locator("dialog")).toHaveCount(0);
 
-  await tap(page, takeButton(page));
-  await expect(page.locator("html")).not.toHaveClass(/ignores-taps/);
-
+  await page.clock.runFor(900);
+  await tap(takeButton(page));
+  // The pause starts in the next frame after the question closes.
+  await page.clock.runFor(200);
   expect(requests).toBe(1);
-  await expect(question).toBeHidden();
+
+  await tap(takeButton(page));
+  await expect.poll(() => requests).toBe(2);
 });
 
 test("a mechanic whose list is old sees that no job waits, and how many wait for others", async ({
@@ -291,12 +299,106 @@ test("after a lost answer, the job comes with an update, and the next tap is a n
 
   await expect(myJob(page, "B 1234 XYZ")).toBeVisible();
   await expect(page.getByRole("alert")).toBeHidden();
+
+  // The failure does not come back when the job is no longer with this mechanic.
+  server.jobs = [waiting(2, "AE3365JM")];
+  await page.clock.runFor(10_000);
+  await expect(myJob(page, "B 1234 XYZ")).toBeHidden();
+  await expect(page.getByRole("alert")).toBeHidden();
   await takeButton(page).click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]?.requestNumber).not.toBe(requests[0]?.requestNumber);
 });
 
-test("the answer to the question keeps the request number, and a new tap has a new number", async ({
+test("after a lost answer, a mechanic who leaves the screen and comes back sends the same request", async ({
+  page,
+}) => {
+  const requests: TakeNextRequest[] = [];
+  await useServer(page, { jobs: [waiting(1, "B1234XYZ")] }, async (route, request) => {
+    requests.push(request);
+    await route.abort();
+  });
+  await openMyWork(page);
+  await takeButton(page).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
+  await page.getByRole("link", { name: "Pekerjaan saya" }).click();
+  await expect(page.getByRole("alert")).toContainText("Belum tersimpan");
+
+  await takeButton(page).click();
+
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toEqual(requests[0]);
+});
+
+test("a failure shows only to the mechanic who pressed the button", async ({ page }) => {
+  const requests: TakeNextRequest[] = [];
+  await useServer(page, { jobs: [waiting(1, "B1234XYZ")] }, async (route, request) => {
+    requests.push(request);
+    await route.abort();
+  });
+  await openMyWork(page);
+  await takeButton(page).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+
+  await page.getByLabel("Coba sebagai").selectOption("Joko · Mekanik");
+  await expect(page.getByRole("alert")).toBeHidden();
+  await takeButton(page).click();
+
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]?.requestNumber).not.toBe(requests[0]?.requestNumber);
+});
+
+test("after a lost answer to the question, the next tap does not ask again", async ({ page }) => {
+  const first = takenBy(agus, waiting(1, "B1234XYZ"));
+  const second = waiting(2, "AE3365JM");
+  const server: { jobs: readonly QueueJob[] } = { jobs: [first, second] };
+  const requests: TakeNextRequest[] = [];
+  await useServer(page, server, async (route, request) => {
+    requests.push(request);
+    if (!request.acceptsOneMore) {
+      await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: first } });
+    } else if (requests.length === 2) await route.abort();
+    else {
+      server.jobs = [first, takenBy(agus, second)];
+      await route.fulfill({ json: takenBy(agus, second) });
+    }
+  });
+  await openMyWork(page);
+  await takeButton(page).click();
+  await page.getByRole("button", { name: "Ya, kerjakan" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+
+  await takeButton(page).click();
+
+  await expect(myJob(page, "AE 3365 JM")).toBeVisible();
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toEqual(requests[1]);
+});
+
+test("the message about a lost connection goes away when the server answers a tap", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await useServer(page, { jobs: [waiting(1, "B1234XYZ")] }, (route) =>
+    route.fulfill({ status: 409, json: { error: "no_job_waits", jobs: [] } }),
+  );
+  await openMyWork(page);
+  await expect(takeButton(page)).toBeVisible();
+  await page.route("/api/jobs", (route) => route.abort());
+  const connectionLost = page.getByRole("alert").filter({ hasText: "Koneksi" });
+  await page.clock.runFor(10_000);
+  await page.clock.runFor(10_000);
+  await expect(connectionLost).toBeVisible();
+
+  await takeButton(page).click();
+
+  await expect(page.getByText("Tidak ada motor yang menunggu untuk Anda.")).toBeVisible();
+  await expect(connectionLost).toBeHidden();
+});
+
+test("the answer to the question says so to the server, and the next tap asks again", async ({
   page,
 }) => {
   const first = takenBy(agus, waiting(1, "B1234XYZ"));
@@ -318,8 +420,7 @@ test("the answer to the question keeps the request number, and a new tap has a n
   await expect(page.getByRole("dialog")).toBeVisible();
 
   expect(requests.map(({ acceptsOneMore }) => acceptsOneMore)).toEqual([false, true, false]);
-  expect(requests[1]?.requestNumber).toBe(requests[0]?.requestNumber);
-  expect(requests[2]?.requestNumber).not.toBe(requests[0]?.requestNumber);
+  expect(new Set(requests.map(({ requestNumber }) => requestNumber)).size).toBe(3);
 });
 
 test("a mechanic who goes to a different screen during a save sees the failure", async ({

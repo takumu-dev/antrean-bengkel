@@ -1,6 +1,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isOpenState } from "../../shared/job.ts";
+import { jobInRepairOf } from "../../shared/queue-rules.ts";
 import type { StaffRole } from "../../shared/staff.ts";
 import { Customer } from "../screens/customer.tsx";
 import { JobDetail } from "../screens/job-detail.tsx";
@@ -183,16 +184,11 @@ function StaffArea({ role, screen, value, shop, changeShop }: StaffAreaProps): J
         <MyWork
           mechanic={person}
           jobs={shop.jobs}
-          onTakeNext={({ acceptsOneMore }) => {
-            const jobInRepair = shop.jobs.find(
-              ({ status, repairMechanic }) =>
-                status === "in_repair" && repairMechanic?.id === person.id,
-            );
-            if (jobInRepair !== undefined && !acceptsOneMore) {
-              return { outcome: "has_job_in_repair", job: jobInRepair };
-            }
+          onTakeNext={(acceptsOneMore) => {
+            const jobInRepair = jobInRepairOf(person.id, shop.jobs);
+            if (jobInRepair !== undefined && !acceptsOneMore) return jobInRepair;
             changeShop((old) => takeNext(old, person));
-            return { outcome: "taken" };
+            return undefined;
           }}
           onChangeStatus={(jobId, status) => {
             changeShop((old) => changeStatus(old, jobId, status, person.name));

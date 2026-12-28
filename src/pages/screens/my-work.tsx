@@ -15,32 +15,24 @@ type WorkJob = Pick<
   "id" | "plate" | "problem" | "status" | "namedMechanic" | "repairMechanic"
 >;
 
-export type TakeResult =
-  | { readonly outcome: "taken" | "no_job_waits" | "not_saved" }
-  | { readonly outcome: "has_job_in_repair"; readonly job: Pick<Job, "plate"> };
-
-export interface TakeOptions {
-  /** The mechanic knows that they still have a job in repair. */
-  readonly acceptsOneMore: boolean;
-  /** The mechanic tries again after a failure, or answers the question. */
-  readonly isSameTry: boolean;
-}
+/** The job that the mechanic still has in repair, if the app must ask about it first. */
+export type JobToAskAbout = Pick<Job, "plate"> | undefined;
 
 interface MyWorkProps {
   readonly mechanic: StaffName;
   readonly jobs: readonly WorkJob[];
-  readonly onTakeNext: (options: TakeOptions) => TakeResult | Promise<TakeResult>;
+  /** The last try to take a job is not saved. */
+  readonly hasFailed?: boolean;
+  readonly onTakeNext: (acceptsOneMore: boolean) => JobToAskAbout | Promise<JobToAskAbout>;
   /** Without this function, the jobs have no buttons. */
   readonly onChangeStatus?: (jobId: number, status: JobState) => void;
 }
 
 type TakeState =
-  | { readonly step: "ready" | "taking" }
-  | { readonly step: "asking"; readonly plate: string }
-  /** The jobs that this mechanic had before the failed try. */
-  | { readonly step: "not_saved"; readonly jobIdsBefore: readonly number[] };
+  { readonly step: "ready" | "taking" } | { readonly step: "asking"; readonly plate: string };
 
-export function MyWork({ mechanic, jobs, onTakeNext, onChangeStatus }: MyWorkProps): JSX.Element {
+export function MyWork(props: MyWorkProps): JSX.Element {
+  const { mechanic, jobs, hasFailed = false, onTakeNext, onChangeStatus } = props;
   const [state, setState] = useState<TakeState>({ step: "ready" });
   const ownJobs = jobs.filter((job) => job.repairMechanic?.id === mechanic.id);
   // The job that the mechanic does now is at the top.
@@ -50,23 +42,14 @@ export function MyWork({ mechanic, jobs, onTakeNext, onChangeStatus }: MyWorkPro
   ];
   const jobsForMe = jobsToTake(mechanic.id, jobs).length;
   const waitingJobs = jobs.filter((job) => job.status === "waiting").length;
-  // If only the answer was lost, the new job comes with an update of the list. Then the try is not
-  // a failure, and the next tap is for a different job.
-  const hasFailed =
-    state.step === "not_saved" && ownJobs.every(({ id }) => state.jobIdsBefore.includes(id));
 
-  async function takeNext(options: TakeOptions): Promise<void> {
-    const jobIdsBefore = ownJobs.map(({ id }) => id);
+  async function takeNext(acceptsOneMore: boolean): Promise<void> {
     setState({ step: "taking" });
-    const result = await onTakeNext(options);
+    const jobInRepair = await onTakeNext(acceptsOneMore);
     ignoreTaps();
-    if (result.outcome === "has_job_in_repair") {
-      setState({ step: "asking", plate: result.job.plate });
-    } else if (result.outcome === "not_saved") {
-      setState({ step: "not_saved", jobIdsBefore });
-    } else {
-      setState({ step: "ready" });
-    }
+    setState(
+      jobInRepair === undefined ? { step: "ready" } : { step: "asking", plate: jobInRepair.plate },
+    );
   }
 
   return (
@@ -78,11 +61,11 @@ export function MyWork({ mechanic, jobs, onTakeNext, onChangeStatus }: MyWorkPro
             type="button"
             class="main-action"
             disabled={state.step === "taking"}
-            onClick={() => void takeNext({ acceptsOneMore: false, isSameTry: hasFailed })}
+            onClick={() => void takeNext(false)}
           >
             {state.step === "taking" ? text.myWork.saving : text.myWork.takeNext}
           </button>
-          {hasFailed && (
+          {hasFailed && state.step === "ready" && (
             <p class="error" role="alert">
               {text.myWork.notSaved}
             </p>
@@ -119,7 +102,7 @@ export function MyWork({ mechanic, jobs, onTakeNext, onChangeStatus }: MyWorkPro
         <Question
           question={text.myWork.takeOneMore(formatPlate(state.plate))}
           yes={text.myWork.yes}
-          onYes={() => void takeNext({ acceptsOneMore: true, isSameTry: true })}
+          onYes={() => void takeNext(true)}
           onNo={() => {
             setState({ step: "ready" });
           }}

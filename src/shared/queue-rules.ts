@@ -8,6 +8,11 @@ export interface Place {
   readonly namedMechanic: { readonly id: number } | null;
 }
 
+interface Repair {
+  readonly status: JobState;
+  readonly repairMechanic: { readonly id: number } | null;
+}
+
 /**
  * Section 5.2 of the specification: the waiting jobs that must start before this job. A job that does
  * not wait has no number in front.
@@ -20,6 +25,16 @@ export function numberInFront(job: Place, jobs: readonly Place[]): number | null
       other.id < job.id &&
       (other.namedMechanic === null || other.namedMechanic.id === job.namedMechanic?.id),
   ).length;
+}
+
+/** The job that this mechanic does now. A job that waits for parts is not one, because they are free. */
+export function jobInRepairOf<Job extends Repair>(
+  mechanicId: number,
+  jobs: readonly Job[],
+): Job | undefined {
+  return jobs.find(
+    ({ status, repairMechanic }) => status === "in_repair" && repairMechanic?.id === mechanicId,
+  );
 }
 
 /**

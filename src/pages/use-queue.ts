@@ -64,6 +64,7 @@ export function useQueue(): LiveQueue {
 
   const showJobs = useCallback((jobs: readonly QueueJob[]) => {
     firstUsefulRequestRef.current = newestRequestRef.current + 1;
+    setFailures(0);
     setData({ jobs, updateTime: new Date() });
   }, []);
 
