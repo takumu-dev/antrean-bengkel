@@ -43,13 +43,13 @@ All screens are in Indonesian. The time zone is `Asia/Jakarta` (UTC+7, no summer
 
 ## 4. Users and roles
 
-| Role       | Can do                                                                                                                     |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Owner      | All that the front desk can do. Also: read the daily report, manage staff, stop a sign-in, make a new TV address.          |
-| Front desk | Add, correct and cancel a job. Give a job to a named mechanic. Mark a job as collected. Show the QR code. Search old jobs. |
-| Mechanic   | See the queue. Take the next job. Change the status of a job of which they are the repair mechanic.                        |
-| TV         | Read plate numbers and statuses. No sign-in.                                                                               |
-| Customer   | Read one job through the customer link. No sign-in.                                                                        |
+| Role       | Can do                                                                                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner      | All that the front desk can do. Also: read the daily report, manage staff, stop a sign-in, make a new TV address.                                     |
+| Front desk | Add, correct and cancel a job. Give a job to a named mechanic. Mark a job as collected. Show the QR code. Search old jobs.                            |
+| Mechanic   | See the queue. Take the next job. Change the status of a job of which they are the repair mechanic. Undo "ready" on such a job until it is collected. |
+| TV         | Read plate numbers and statuses. No sign-in.                                                                                                          |
+| Customer   | Read one job through the customer link. No sign-in.                                                                                                   |
 
 One staff member can have more than one role. The server checks the role at each request. To hide a button is not a check.
 
@@ -80,6 +80,7 @@ One staff member can have more than one role. The server checks the role at each
                         WAITING FOR PARTS
 
   Front desk: each open job -> CANCELLED
+  Repair mechanic, with "undo": READY -> IN REPAIR
 ```
 
 Normal changes:
@@ -91,6 +92,7 @@ Normal changes:
 | In repair         | Waiting for parts | Repair mechanic, front desk       | The repair mechanic does not change.            |
 | Waiting for parts | In repair         | Repair mechanic, front desk       | The job does not go back into the queue.        |
 | In repair         | Ready             | Repair mechanic, front desk       | The server saves the ready time.                |
+| Ready             | In repair         | Repair mechanic, with "undo"      | The server removes the ready time.              |
 | Ready             | Collected         | Front desk                        | The server saves the closing time.              |
 | Each open status  | Cancelled         | Front desk, after "Are you sure?" | The server saves the closing time.              |
 
@@ -136,10 +138,11 @@ These statements must always be true:
 
 **Rejected rule:** a mechanic first takes all jobs with their own name. With that rule, a later customer can start before a customer who sees 0.
 
-### 5.3 "Take next" in special cases
+### 5.3 "Take next" and "continue" in special cases
 
 - **Two mechanics press at the same time.** Each one gets a different job. If only one job is left, the second mechanic sees that no job waits for them.
 - **The mechanic still has a job in repair.** The app shows the plate of that job and asks "Are you sure?". The mechanic can then take one more job. A job with status waiting for parts does not cause this question, because the mechanic is free.
+- **The mechanic continues a job that waited for parts, and has another job in repair.** The app shows the plate of the other job and asks "Are you sure?". The mechanic can then continue. Only the mechanic gets this question, not the front desk. An "undo" of ready does not cause it.
 - **No permitted job waits.** The app says so. It also says how many jobs wait for other mechanics.
 - **The mechanic taps two times.** After a change or a new question, the page ignores all taps for 1 second. Without this rule, the second tap can press what is now at the same place, for example a button of a different motorcycle.
 - **The answer is lost.** The app says that nothing is saved. While the page stays open, the next tap sends the same request again, also with the same answer to the question. So the mechanic does not get a second job. If the list shows the new job before the next tap, that tap is a new request.
@@ -169,7 +172,7 @@ For one selected day in `Asia/Jakarta`, the report shows:
 - **Collected:** jobs with status collected and a closing time on that day.
 - **Repairs for each mechanic:** the repairs done, divided by repair mechanic. The sum is equal to "repairs done".
 
-A job counts one time, on the last day on which it reached ready. If the front desk corrects a job from ready to an earlier status, the report of the earlier day goes down by one. The report shows a removed staff member with their name.
+A job counts one time, on the last day on which it reached ready. If the front desk corrects a job from ready to an earlier status, or the repair mechanic undoes "ready", the job does not count until it is ready again. The report of the earlier day goes down by one. The report shows a removed staff member with their name.
 
 ### 5.7 Old jobs
 
@@ -257,6 +260,10 @@ Rules for all screens:
 
 **Queue.** The groups have the same order as the TV. The cards are small, because the shop has about 25 motorcycles a day. On a phone, the groups are below each other. A button for each status, with the number of its jobs, goes to its group. The buttons are in one row that stays at the top while the list moves. On the laptop, the groups are beside each other and need no buttons.
 
+**My work.** When the page opens, jobs in repair are first, then jobs that wait for parts, then ready jobs. While the page is open, no card moves, changes its height or goes away, also after an update or a change by another person. A new job comes at the end. A ready job has the button "Urungkan" until it is collected. A job that is collected or cancelled keeps its card, without buttons, until the page opens again.
+
+**Fast taps.** After a tap that changes data or opens a question, the page ignores all taps for 1 second. A fast second tap can thus not change the next job, undo the change or answer the question. The page does the same when it opens a job, because a status button can be at the place of the card.
+
 **TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. There is always space between a plate and its status, also for the widest plate. If all jobs do not fit, the page shows the next part after 10 seconds. Then it also shows the number of the part and of all parts, for example "1/2".
 
 **Updates.** Staff pages and the TV ask the server for new data each 10 seconds. The customer page asks each 30 seconds. A page that is not visible does not ask. When it becomes visible again, it asks immediately.
@@ -307,7 +314,7 @@ The queue rule for "take next" also exists as one SQL statement, because two mec
 | `sign_in_failure` | key (name or internet address), count, time of the first try, end of the lock                                                                                                                |
 | `setup_code`      | code hash, end time, used time                                                                                                                                                               |
 | `job`             | id (gives the queue order), plate, customer name (can be empty after deletion), problem, status, named mechanic, repair mechanic, created time, ready time, closing time, link code, version |
-| `job_event`       | id, job id, staff id, time, type of change, old status, new status, request number (unique)                                                                                                  |
+| `job_event`       | id, job id, staff id, time, type of change, version of the job after the change, request number (unique)                                                                                     |
 | `setting`         | TV code                                                                                                                                                                                      |
 
 - All times are stored in UTC. Only the screens and the report use `Asia/Jakarta`.
@@ -358,6 +365,9 @@ Necessary cases that are easy to miss:
 - A stopped staff member who sends a change from an open page.
 - A repair that is ready at 23:59 and at 00:01 in `Asia/Jakarta`.
 - A job that is ready, goes back to repair, and is ready again on the next day.
+- An "undo" of ready on the next day, and a new "ready" after it: the job counts one time, on the day of the new "ready".
+- An "undo" at the same time as "collected".
+- Two fast taps at the same position on each button that changes a status or opens a question.
 - A customer link 24 hours after the job is closed, one second before and one second after.
 - A name correction, and then a check that no customer name is in the history or in the logs.
 
@@ -365,13 +375,15 @@ Necessary cases that are easy to miss:
 
 The shop confirmed these points. No question is open.
 
-| No. | Point                                                  | Answer                                                                 |
-| --- | ------------------------------------------------------ | ---------------------------------------------------------------------- |
-| 1   | A mechanic takes one more job while a job is in repair | Permitted, after the question "Are you sure?"                          |
-| 2   | The customer page after a cancellation                 | The word "Dibatalkan" for 24 hours                                     |
-| 3   | Access to the daily report                             | Only the owner                                                         |
-| 4   | Access to the search of old jobs                       | The owner and the front desk                                           |
-| 5   | Oldest devices of the shop                             | A phone with Android 9, and a laptop with Windows 10 and Google Chrome |
+| No. | Point                                                     | Answer                                                                                                         |
+| --- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 1   | A mechanic takes one more job while a job is in repair    | Permitted, after the question "Are you sure?"                                                                  |
+| 2   | The customer page after a cancellation                    | The word "Dibatalkan" for 24 hours                                                                             |
+| 3   | Access to the daily report                                | Only the owner                                                                                                 |
+| 4   | Access to the search of old jobs                          | The owner and the front desk                                                                                   |
+| 5   | Oldest devices of the shop                                | A phone with Android 9, and a laptop with Windows 10 and Google Chrome                                         |
+| 6   | A mechanic made a job ready by mistake                    | The mechanic can undo it until the job is collected. The report does not count the job until it is ready again |
+| 7   | A mechanic continues a job while another job is in repair | Permitted, after the question "Are you sure?"                                                                  |
 
 ## 12. Delivery steps
 
