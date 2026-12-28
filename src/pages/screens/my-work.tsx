@@ -115,12 +115,13 @@ export function MyWork(props: MyWorkProps): JSX.Element {
   );
 }
 
-type TakenMessageProps = Pick<MyWorkProps, "jobs" | "takenJobId">;
+type TakenMessageProps = Pick<MyWorkProps, "mechanic" | "jobs" | "takenJobId">;
 
 /** Shows the plate of the job that the mechanic just took. */
-export function TakenMessage({ jobs, takenJobId }: TakenMessageProps): JSX.Element | null {
-  const job = jobs.find(({ id, status }) => id === takenJobId && status === "in_repair");
-  if (job === undefined) return null;
+export function TakenMessage(props: TakenMessageProps): JSX.Element | null {
+  const { mechanic, jobs, takenJobId } = props;
+  const job = jobs.find(({ id }) => id === takenJobId);
+  if (job?.status !== "in_repair" || job.repairMechanic?.id !== mechanic.id) return null;
   return (
     <p class="message good" role="status">
       {text.myWork.taken(formatPlate(job.plate))}

@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { StatusChange } from "../../shared/job.ts";
-import { formatPlate } from "../../shared/plate.ts";
+import { formatPlateInText } from "../../shared/plate.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 import type { JobToAskAbout } from "./job.ts";
@@ -69,7 +69,7 @@ export function StatusButtons(props: StatusButtonsProps): JSX.Element {
       ))}
       {state.step === "asking" && (
         <Question
-          question={text.job.continueToo(formatPlate(state.plate), formatPlate(plate))}
+          question={text.job.continueToo(formatPlateInText(state.plate), formatPlateInText(plate))}
           yes={text.job.yesContinue}
           onYes={() => void save(state.change, true)}
           onNo={() => {

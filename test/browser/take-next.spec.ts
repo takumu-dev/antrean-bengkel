@@ -603,23 +603,88 @@ test("the message about the new job goes away when its status changes", async ({
   await expect(page.getByRole("status")).toHaveCount(0);
 });
 
-test("the message about the new job is only on its screen, and a new try removes it", async ({
+test("the message about the new job goes away when the mechanic tries to take one more", async ({
   page,
 }) => {
   await openMyWorkWithThreeJobs(page);
   await takeButton(page).click();
   await page.getByRole("button", { name: "Ya, kerjakan" }).click();
   await expect(page.getByRole("status")).toHaveText(newJobMessage);
-  await page.getByRole("link", { name: "Antrean" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
-  await expect(page.getByRole("status")).toHaveCount(0);
-  await page.getByRole("link", { name: "Pekerjaan saya" }).click();
-  await expect(page.getByRole("status")).toHaveText(newJobMessage);
 
   await page.route("/api/jobs/take-next", (route) => route.abort());
   await takeButton(page).click();
 
   await expect(page.getByRole("alert")).toContainText("Belum tersimpan");
+  await expect(page.getByRole("status")).toHaveCount(0);
+});
+
+test("a mechanic who leaves the screen and comes back sees no old message", async ({ page }) => {
+  await openMyWorkWithThreeJobs(page);
+  await takeButton(page).click();
+  await page.getByRole("button", { name: "Ya, kerjakan" }).click();
+  await expect(page.getByRole("status")).toHaveText(newJobMessage);
+
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await page.getByRole("link", { name: "Pekerjaan saya" }).click();
+
+  await expect(takeButton(page)).toBeInViewport();
+  await expect(page.getByRole("status")).toHaveCount(0);
+});
+
+test("the message about the new job goes away when a different mechanic gets the job", async ({
+  page,
+}) => {
+  const job = waiting(1, "B4444AA");
+  const server: { jobs: readonly QueueJob[] } = { jobs: [job] };
+  await useServer(page, server, async (route) => {
+    server.jobs = [takenBy(agus, job)];
+    await route.fulfill({ json: takenBy(agus, job) });
+  });
+  await page.clock.install();
+  await openMyWork(page);
+  await takeButton(page).click();
+  await expect(page.getByRole("status")).toHaveText(newJobMessage);
+
+  server.jobs = [{ ...takenBy(joko, job), version: 3 }];
+  // The page gets the new list when a person looks at it again.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+  await expect(page.getByRole("status")).toHaveCount(0, { timeout: 2000 });
+});
+
+test("a job of a lost answer that comes on a different screen shows when the mechanic comes back", async ({
+  page,
+}) => {
+  const own = [1, 2, 3].map((id) => takenBy(agus, waiting(id, `B${id.toString().repeat(4)}AA`)));
+  const job = waiting(4, "B4444AA");
+  const server: { jobs: readonly QueueJob[] } = { jobs: [...own, job] };
+  await useServer(page, server, (route) => route.abort());
+  await page.clock.install();
+  await openMyWork(page);
+  await takeButton(page).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("link", { name: "Antrean" }).click();
+  server.jobs = [...own, takenBy(agus, job)];
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole("region", { name: "Dikerjakan (4)" })).toBeVisible();
+  // More time than a message stays.
+  await page.clock.runFor(20_000);
+
+  await page.getByRole("link", { name: "Pekerjaan saya" }).click();
+
+  await expect(page.getByRole("status")).toHaveText(newJobMessage);
+  await expect(
+    myJob(page, "B 4444 AA").getByRole("button", { name: "Selesai, siap diambil" }),
+  ).toBeInViewport();
+
+  // This happens one time only.
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
+  await page.getByRole("link", { name: "Pekerjaan saya" }).click();
+  await expect(myJob(page, "B 4444 AA")).toBeVisible();
+  await page.clock.runFor(1000);
   await expect(page.getByRole("status")).toHaveCount(0);
 });
 
@@ -647,6 +712,8 @@ test("after a lost answer, the page moves to the new job when an update brings i
   await stopTime(page);
   server.jobs = [...own, takenBy(agus, job)];
   await page.clock.runFor(10_000);
+  // The page shows the message in one of its next frames.
+  await page.clock.runFor(100);
 
   await expect(page.getByRole("status")).toHaveText(newJobMessage);
   const done = myJob(page, "B 4444 AA").getByRole("button", { name: "Selesai, siap diambil" });

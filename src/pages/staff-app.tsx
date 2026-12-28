@@ -136,7 +136,6 @@ interface SignedInAppProps {
 function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   const hash = useHash();
   const queue = useQueue();
-  const take = useTakeNext(person, queue);
   const change = useChangeStatus(person, queue);
   const [savedPlate, setSavedPlate] = useShortTime<string>();
   /** The screen that waits for the answer to a change. */
@@ -147,6 +146,7 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   const canAdd = isFrontDesk(person);
   const canTake = canTakeJobs(person);
   const isMyWork = canTake && address === myWorkAddress;
+  const take = useTakeNext(person, queue, isMyWork);
   const jobId = readJobId(address);
   const messages = [
     isSaving ? undefined : change.message,
@@ -232,7 +232,13 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
       </main>
       <div class="page-end">
         <div class="messages">
-          {isMyWork && <TakenMessage jobs={queue.data?.jobs ?? []} takenJobId={take.takenJobId} />}
+          {isMyWork && (
+            <TakenMessage
+              mechanic={person}
+              jobs={queue.data?.jobs ?? []}
+              takenJobId={take.takenJobId}
+            />
+          )}
           {messages.map((message) => (
             <p key={message} class="message" role="alert">
               {message}

@@ -366,6 +366,19 @@ async function useServer(
   await page.route(/\/api\/jobs\/\d+\/changes$/, (route) => answer(route, readRequest(route)));
 }
 
+/** The number of lines that a part of a text uses. */
+function countLines(place: Locator, part: RegExp): Promise<number> {
+  return place.evaluate((element, pattern) => {
+    const content = element.firstChild;
+    const found = new RegExp(pattern).exec(content?.textContent ?? "");
+    if (content === null || found === null) return 0;
+    const range = document.createRange();
+    range.setStart(content, found.index);
+    range.setEnd(content, found.index + found[0].length);
+    return new Set(Array.from(range.getClientRects(), ({ top }) => top)).size;
+  }, part.source);
+}
+
 /** The plate and the place of each card, from the start of the page. */
 function readPlaces(page: Page): Promise<readonly object[]> {
   return page.getByRole("article").evaluateAll((cards) =>
@@ -512,10 +525,13 @@ test("a mechanic with a different job in repair gets a question before they cont
   });
   await openMyWork(page);
   const question = page.getByRole("dialog");
+  // On this phone, the second plate comes at the end of a line.
+  await page.setViewportSize({ width: 360, height: 640 });
   await tapTwoTimes(statusButton(card(page, paused), "in_repair"));
   await expect(question).toContainText(
     "B 2222 AA masih Anda kerjakan. Yakin mau melanjutkan B 1111 AA juga?",
   );
+  expect(await countLines(question.getByRole("paragraph"), /B.1111.AA/)).toBe(1);
   await question.getByRole("button", { name: "Batal" }).click();
   await expect(question).toBeHidden();
   await expect(card(page, paused)).toContainText("Menunggu suku cadang");

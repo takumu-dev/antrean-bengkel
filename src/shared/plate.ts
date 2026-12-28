@@ -3,6 +3,11 @@ export function formatPlate(plate: string): string {
   return plate.replace(/^([A-Z]+)(\d+)([A-Z]+)$/, "$1 $2 $3");
 }
 
+/** For a plate in a sentence: its parts stay on one line. */
+export function formatPlateInText(plate: string): string {
+  return formatPlate(plate).replaceAll(" ", "\u00a0");
+}
+
 /** Keeps only capital letters and digits: `b 1234-xyz` becomes `B1234XYZ`. */
 export function normalizePlate(plate: string): string {
   return plate.toUpperCase().replace(/[^A-Z0-9]/g, "");

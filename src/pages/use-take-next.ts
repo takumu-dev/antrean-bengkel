@@ -24,9 +24,15 @@ export interface TakeNext {
  * Use this in a part of the page that always stays. If the failed try is lost with its screen, the
  * next tap can take a second job.
  */
-export function useTakeNext({ id: mechanicId }: StaffName, queue: LiveQueue): TakeNext {
+export function useTakeNext(
+  { id: mechanicId }: StaffName,
+  queue: LiveQueue,
+  isMyWork: boolean,
+): TakeNext {
   const [failedTry, setFailedTry] = useState<FailedTry>();
-  const [takenJobId, setTakenJobId] = useShortTime<number>();
+  const [takenJobId, setTakenJobId] = useShortTime<number>(isMyWork);
+  /** The job of a lost answer, until "Pekerjaan saya" shows it. */
+  const [foundJobId, setFoundJobId] = useState<number>();
   const jobs = queue.data?.jobs;
 
   // If only the answer was lost, the new job comes with an update of the list. Then the try is not
@@ -38,8 +44,14 @@ export function useTakeNext({ id: mechanicId }: StaffName, queue: LiveQueue): Ta
     const newJobId = idsOfOwnJobs(mechanicId, jobs).find((id) => !jobIdsBefore.includes(id));
     if (newJobId === undefined) return;
     setFailedTry(undefined);
-    setTakenJobId(newJobId);
-  }, [mechanicId, failedTry, jobs, setTakenJobId]);
+    setFoundJobId(newJobId);
+  }, [mechanicId, failedTry, jobs]);
+
+  useEffect(() => {
+    if (!isMyWork || foundJobId === undefined) return;
+    setTakenJobId(foundJobId);
+    setFoundJobId(undefined);
+  }, [isMyWork, foundJobId, setTakenJobId]);
 
   async function takeNext(acceptsOneMore: boolean): Promise<QueueJob | undefined> {
     // The server does a request with the same number one time only.

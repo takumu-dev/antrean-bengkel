@@ -69,9 +69,9 @@ type ChangeShop = (change: (shop: SampleShop) => SampleShop) => void;
 
 export function SampleApp(): JSX.Element {
   const [shop, setShop] = useState(firstSampleShop);
-  const [takenJobId, setTakenJobId] = useShortTime<number>();
   const address = useAddress();
   const isMyWork = "screen" in address && address.screen === "my-work";
+  const [takenJobId, setTakenJobId] = useShortTime<number>(isMyWork);
 
   return (
     <div class={address.role === "tv" ? "page dark" : isMyWork ? "page fixed-cards" : "page"}>
@@ -98,7 +98,11 @@ export function SampleApp(): JSX.Element {
         <div class="page-end">
           {isMyWork && (
             <div class="messages">
-              <TakenMessage jobs={shop.jobs} takenJobId={takenJobId} />
+              <TakenMessage
+                mechanic={samplePerson.mechanic}
+                jobs={shop.jobs}
+                takenJobId={takenJobId}
+              />
             </div>
           )}
           <Navigation
