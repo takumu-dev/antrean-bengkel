@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { findProblems } from "./find-problems.ts";
 
 const waitingGroup = /^Menunggu \(\d+\)$/;
@@ -29,8 +29,7 @@ async function fillForm(page: Page, plate: string, problem = "Ganti oli"): Promi
 
 async function countJobs(request: APIRequestContext, plate: string): Promise<number> {
   const response = await request.get("/api/jobs");
-  const { jobs } = (await response.json()) as { jobs: { plate: string }[] };
-  return jobs.filter((job) => job.plate === plate).length;
+  return (await response.text()).split(`"plate":"${plate}"`).length - 1;
 }
 
 test("a new job shows at the end of the queue on a second phone in 12 seconds", async ({
@@ -69,19 +68,24 @@ test("a plate with an open job gives a question, and the front desk can continue
   request,
 }) => {
   await openForm(page);
-  await fillForm(page, "ae 3365 jm");
+  await fillForm(page, "F 1234 AA");
+  await formButton(page).click();
+  await expect(card(page, "F 1234 AA")).toBeVisible();
+
+  await openForm(page);
+  await fillForm(page, "f 1234 aa");
   await formButton(page).click();
 
   const question = page.getByRole("dialog");
-  await expect(question).toContainText('AE 3365 JM sudah ada di antrean dengan status "Menunggu"');
+  await expect(question).toContainText('F 1234 AA sudah ada di antrean dengan status "Menunggu"');
   await question.getByRole("button", { name: "Batal" }).click();
   await expect(question).toBeHidden();
   await expect(page.getByLabel("Keluhan")).toHaveValue("Ganti oli");
-  expect(await countJobs(request, "AE3365JM")).toBe(1);
+  expect(await countJobs(request, "F1234AA")).toBe(1);
 
   await formButton(page).click();
   await question.getByRole("button", { name: "Ya, tambahkan" }).click();
-  await expect(card(page, "AE 3365 JM")).toHaveCount(2);
+  await expect(card(page, "F 1234 AA")).toHaveCount(2);
 });
 
 test("without a connection the app says that the job is not saved, and keeps the text", async ({
@@ -142,6 +146,135 @@ test("a changed text after a lost answer is a new job, so the app asks first", a
   await expect(page.getByRole("dialog")).toContainText("F 3333 AA sudah ada di antrean");
 });
 
+test("the first text again after a lost answer and a changed text makes no second job", async ({
+  page,
+  request,
+}) => {
+  await openForm(page);
+  await page.clock.install();
+  await fillForm(page, "F 3333 BB");
+  await loseNextAnswer(page);
+  await formButton(page).click();
+  await expect(page.getByRole("alert")).toContainText("belum tersimpan");
+  await page.getByLabel("Keluhan").fill("Ganti ban");
+  await formButton(page).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Batal" }).click();
+
+  await page.getByLabel("Keluhan").fill("Ganti oli");
+  await formButton(page).click();
+
+  await expect(card(page, "F 3333 BB")).toHaveCount(1);
+  expect(await countJobs(request, "F3333BB")).toBe(1);
+});
+
+/** Holds the request with a new job, until the test continues or aborts it. */
+async function saveSlowly(page: Page): Promise<Route> {
+  const request = new Promise<Route>((resolve) => {
+    void page.route("/api/jobs", async (route) => {
+      if (route.request().method() === "POST") resolve(route);
+      else await route.continue();
+    });
+  });
+  await formButton(page).click();
+  return request;
+}
+
+function savingButton(page: Page) {
+  return page.getByRole("button", { name: "Menyimpan…" });
+}
+
+test("a person who goes back during a save sees that the job is not saved", async ({ page }) => {
+  await openForm(page);
+  await fillForm(page, "F 5555 BB");
+  const request = await saveSlowly(page);
+  await expect(page.getByRole("button", { name: "Kembali" })).toBeDisabled();
+  await page.goBack();
+  await expect(savingButton(page)).toBeVisible();
+
+  await request.abort();
+
+  await expect(page.getByText("belum tersimpan")).toBeVisible();
+  await expect(page.getByLabel("Nomor plat")).toHaveValue("F 5555 BB");
+  await expect(page.getByLabel("Keluhan")).toHaveValue("Ganti oli");
+  await page.getByRole("button", { name: "Kembali" }).click();
+  await expect(waitingCards(page).first()).toBeVisible();
+});
+
+test("a person who goes back during a save sees the queue after the job is saved", async ({
+  page,
+}) => {
+  await openForm(page);
+  await fillForm(page, "F 5555 CC");
+  const request = await saveSlowly(page);
+  await page.goBack();
+  await expect(savingButton(page)).toBeVisible();
+
+  await request.continue();
+
+  await expect(page.getByRole("status")).toHaveText("F 5555 CC sudah tersimpan.");
+  await expect(card(page, "F 5555 CC")).toBeVisible();
+});
+
+test("the text and the person cannot change while the app saves", async ({ page }) => {
+  await openForm(page);
+  await fillForm(page, "F 5555 DD");
+  await saveSlowly(page);
+
+  await expect(savingButton(page)).toBeDisabled();
+  for (const label of ["Nomor plat", "Nama pelanggan", "Keluhan"]) {
+    await expect(page.getByLabel(label)).not.toBeEditable();
+  }
+  await expect(page.getByLabel("Coba sebagai")).toBeDisabled();
+});
+
+test("the message about the saved job goes away after 10 seconds", async ({ page }) => {
+  await openForm(page);
+  await page.clock.install();
+  await fillForm(page, "F 5555 EE");
+  await formButton(page).click();
+  await expect(page.getByRole("status")).toBeVisible();
+
+  await page.clock.runFor(10_000);
+
+  await expect(page.getByRole("status")).toBeHidden();
+  await expect(card(page, "F 5555 EE")).toBeVisible();
+});
+
+test("the app asks for the staff again after a failure", async ({ page }) => {
+  await page.route("/api/sample-staff", (route) => route.abort(), { times: 1 });
+  await page.clock.install();
+  await page.goto("/");
+  await expect(waitingCards(page).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tambah motor" })).toBeHidden();
+
+  await page.clock.runFor(10_000);
+
+  await expect(page.getByRole("link", { name: "Tambah motor" })).toBeVisible();
+});
+
+test("a late failure of the staff list does not close the form", async ({ page }) => {
+  const requests: Route[] = [];
+  await page.route("/api/sample-staff", (route) => {
+    requests.push(route);
+  });
+  await page.clock.install();
+  await page.goto("/");
+  await expect.poll(() => requests.length).toBe(1);
+  await page.clock.runFor(10_000);
+  await expect.poll(() => requests.length).toBe(2);
+  const [first, second] = requests;
+  await first?.continue();
+  await page.getByRole("link", { name: "Tambah motor" }).click();
+  await fillForm(page, "F 5555 FF");
+
+  const failure = page.waitForEvent("requestfailed");
+  await second?.abort();
+  await failure;
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+
+  await expect(page.getByLabel("Keluhan")).toHaveValue("Ganti oli");
+});
+
 test("two fast taps on the button make one job", async ({ page, request }) => {
   await openForm(page);
   await fillForm(page, "F 4444 AA");
@@ -149,15 +282,6 @@ test("two fast taps on the button make one job", async ({ page, request }) => {
 
   await expect(card(page, "F 4444 AA")).toHaveCount(1);
   expect(await countJobs(request, "F4444AA")).toBe(1);
-});
-
-test("the button cannot be pressed while the app saves", async ({ page }) => {
-  await openForm(page);
-  await fillForm(page, "F 5555 AA");
-  await page.route("/api/jobs", () => undefined);
-  await formButton(page).click();
-
-  await expect(page.getByRole("button", { name: "Menyimpan…" })).toBeDisabled();
 });
 
 test("a mechanic cannot add a job, and the phone remembers who uses it", async ({ page }) => {

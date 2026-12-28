@@ -20,7 +20,12 @@ export function useSampleStaff(): SampleStaff {
 
   useEffect(() => {
     if (staff !== undefined) return undefined;
-    return startRegularUpdates(() => void fetchSampleStaff().then(setStaff), updateIntervalMs);
+    async function update(): Promise<void> {
+      const newStaff = await fetchSampleStaff();
+      // A late failure must not remove the list that an earlier request got.
+      if (newStaff !== undefined) setStaff(newStaff);
+    }
+    return startRegularUpdates(() => void update(), updateIntervalMs);
   }, [staff]);
 
   return {

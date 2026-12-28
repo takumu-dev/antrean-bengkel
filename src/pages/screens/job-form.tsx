@@ -98,6 +98,7 @@ interface JobFormProps {
   readonly job: Job | null;
   readonly mechanics: readonly string[] | undefined;
   readonly submitText: string;
+  /** The text cannot change during this time, because the server already has it. */
   readonly isSaving?: boolean;
   readonly onSubmit: (correction: Correction) => void;
 }
@@ -142,6 +143,7 @@ function JobForm(props: JobFormProps): JSX.Element {
             class="plate"
             name="plate"
             defaultValue={formatPlate(plate)}
+            readOnly={isSaving}
             autocomplete="off"
             autocapitalize="characters"
             // The note about an unusual plate comes when the person goes to the next input.
@@ -157,6 +159,7 @@ function JobForm(props: JobFormProps): JSX.Element {
             {...attributes}
             name="customerName"
             defaultValue={job?.customerName ?? ""}
+            readOnly={isSaving}
             maxLength={maxLength.customerName}
             autocomplete="off"
           />
@@ -169,6 +172,7 @@ function JobForm(props: JobFormProps): JSX.Element {
             name="problem"
             rows={2}
             defaultValue={job?.problem ?? ""}
+            readOnly={isSaving}
             maxLength={maxLength.problem}
           />
         )}

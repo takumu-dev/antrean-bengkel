@@ -171,6 +171,25 @@ test("the same request many times at the same moment makes one job", async () =>
   expect(await count("job_event")).toBe(3);
 });
 
+test("the same request gives the same answer after the job is closed", async () => {
+  const requestNumber = crypto.randomUUID();
+  const first = await addJob({ requestNumber });
+  await env.DB.exec("UPDATE job SET status = 'cancelled' WHERE id = 3");
+  const second = await addJob({ requestNumber });
+
+  expect(second.status).toBe(first.status);
+  expect(await second.json()).toEqual(await first.json());
+  expect(await count("job")).toBe(3);
+});
+
+test("two people who add the same plate at the same moment make one job and get one question", async () => {
+  const responses = await Promise.all([addJob(), addJob({}, owner)]);
+
+  expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+  expect(await count("job")).toBe(3);
+  expect(await count("job_event")).toBe(3);
+});
+
 test("a plate with an open job gives that job, and saves nothing", async () => {
   const response = await addJob({ plate: "b 1234 xyz" });
 

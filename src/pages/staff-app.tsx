@@ -23,6 +23,7 @@ export function StaffApp(): JSX.Element {
   const queue = useQueue();
   const { staff, person, select } = useSampleStaff();
   const [savedPlate, setSavedPlate] = useState<string>();
+  const [isSaving, setIsSaving] = useState(false);
   const canAdd = person !== undefined && canAddJobs(person);
 
   useEffect(() => {
@@ -35,13 +36,20 @@ export function StaffApp(): JSX.Element {
     };
   }, [savedPlate]);
 
+  // The "back" button of the phone must not hide the answer: the job is possibly not saved.
+  useEffect(() => {
+    if (isSaving && hash !== addAddress) window.location.hash = addAddress;
+  }, [isSaving, hash]);
+
   return (
     <div class="page">
-      <StaffChoice staff={staff} person={person} onSelect={select} />
+      <StaffChoice staff={staff} person={person} isDisabled={isSaving} onSelect={select} />
       <main>
-        {canAdd && hash === addAddress ? (
+        {canAdd && (hash === addAddress || isSaving) ? (
           <AddScreen
             staffId={person.id}
+            isSaving={isSaving}
+            onSaving={setIsSaving}
             onSaved={(job) => {
               queue.showSavedJob(job);
               setSavedPlate(formatPlate(job.plate));
@@ -77,15 +85,17 @@ export function StaffApp(): JSX.Element {
 interface StaffChoiceProps {
   readonly staff: readonly StaffMember[];
   readonly person: StaffMember | undefined;
+  readonly isDisabled: boolean;
   readonly onSelect: (staffId: number) => void;
 }
 
-function StaffChoice({ staff, person, onSelect }: StaffChoiceProps): JSX.Element {
+function StaffChoice({ staff, person, isDisabled, onSelect }: StaffChoiceProps): JSX.Element {
   return (
     <div class="sample-note">
       <label for="staff-choice">{text.tryAs}</label>
       <select
         id="staff-choice"
+        disabled={isDisabled}
         onChange={(event) => {
           onSelect(Number(event.currentTarget.value));
         }}
@@ -125,28 +135,30 @@ function QueueScreen({ queue, canAdd }: QueueScreenProps): JSX.Element {
 
 interface AddScreenProps {
   readonly staffId: number;
+  readonly isSaving: boolean;
+  readonly onSaving: (isSaving: boolean) => void;
   readonly onSaved: (job: QueueJob) => void;
 }
 
-function AddScreen({ staffId, onSaved }: AddScreenProps): JSX.Element {
+function AddScreen({ staffId, isSaving, onSaving, onSaved }: AddScreenProps): JSX.Element {
   // The server saves a request with the same number one time only. If an answer is lost and the person
   // tries again with the same text, the number stays the same. A different text is a different job.
-  const requestRef = useRef({ content: "", number: "" });
+  const requestNumbersRef = useRef(new Map<string, string>());
 
   return (
     <>
-      <BackButton firstAddress={queueAddress} />
+      <BackButton firstAddress={queueAddress} isDisabled={isSaving} />
       <AddJob
         onAdd={async ({ plate, customerName, problem }, acceptsSecondJob) => {
           const content = JSON.stringify([plate, customerName, problem]);
-          if (requestRef.current.content !== content) {
-            requestRef.current = { content, number: crypto.randomUUID() };
-          }
-          const requestNumber = requestRef.current.number;
+          const requestNumber = requestNumbersRef.current.get(content) ?? crypto.randomUUID();
+          requestNumbersRef.current.set(content, requestNumber);
+          onSaving(true);
           const result = await saveNewJob(
             { plate, customerName, problem, requestNumber, acceptsSecondJob },
             staffId,
           );
+          onSaving(false);
           if (result.outcome === "saved") onSaved(result.job);
           return result;
         }}

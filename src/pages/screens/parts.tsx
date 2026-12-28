@@ -66,12 +66,19 @@ export function Question({ question, yes, no = text.no, onYes, onNo }: QuestionP
   );
 }
 
-/** Goes to the screen before. `firstAddress` is for a person who opened this screen directly. */
-export function BackButton({ firstAddress }: { readonly firstAddress: string }): JSX.Element {
+interface BackButtonProps {
+  /** For a person who opened this screen directly. */
+  readonly firstAddress: string;
+  readonly isDisabled?: boolean;
+}
+
+/** Goes to the screen before. */
+export function BackButton({ firstAddress, isDisabled = false }: BackButtonProps): JSX.Element {
   return (
     <button
       type="button"
       class="second back"
+      disabled={isDisabled}
       onClick={() => {
         if (window.history.length > 1) window.history.back();
         else window.location.hash = firstAddress;

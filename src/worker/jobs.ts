@@ -22,49 +22,53 @@ export async function addJob(
   staffId: number,
   now: Date,
 ): Promise<AddJobResult> {
-  const earlierJob = await findJobOfRequest(db, input.requestNumber);
-  if (earlierJob !== null) return { outcome: "saved", job: earlierJob };
-
-  if (!input.acceptsSecondJob) {
-    const openJob = await db
-      .prepare(`${queueJob} WHERE plate = ? AND ${isOpen} ORDER BY id LIMIT 1`)
-      .bind(input.plate)
-      .first<QueueJob>();
-    if (openJob !== null) return { outcome: "plate_has_open_job", job: openJob };
-  }
-
   const time = now.toISOString();
   try {
-    // One batch is one transaction: the job and its history are saved together, or not at all.
+    // One batch is one transaction: the job and its history are saved together, or not at all. The
+    // check for an open job is in it too, because two people can add the same plate at one moment.
     await db.batch([
       db
         .prepare(
           `INSERT INTO job (plate, customer_name, problem, status, created_time)
-           VALUES (?, ?, ?, 'waiting', ?)`,
+           SELECT ?1, ?2, ?3, 'waiting', ?4
+           WHERE ?5 OR NOT EXISTS (SELECT 1 FROM job WHERE plate = ?1 AND ${isOpen})`,
         )
-        .bind(input.plate, input.customerName, input.problem, time),
+        .bind(input.plate, input.customerName, input.problem, time, input.acceptsSecondJob ? 1 : 0),
       db
         .prepare(
           `INSERT INTO job_event (job_id, staff_id, time, change, request_number)
-           VALUES (last_insert_rowid(), ?, ?, 'added', ?)`,
+           SELECT last_insert_rowid(), ?, ?, 'added', ? WHERE changes() = 1`,
         )
         .bind(staffId, time, input.requestNumber),
     ]);
   } catch (error) {
-    // The same request can arrive two times at the same moment. Then the second one fails here.
+    // A request that comes again fails, because its number is already in the history.
     const sameJob = await findJobOfRequest(db, input.requestNumber);
     if (sameJob === null) throw error;
     return { outcome: "saved", job: sameJob };
   }
 
-  const job = await findJobOfRequest(db, input.requestNumber);
-  if (job === null) throw new Error("The new job is not in the database");
-  return { outcome: "saved", job };
+  const savedJob = await findJobOfRequest(db, input.requestNumber);
+  if (savedJob !== null) return { outcome: "saved", job: savedJob };
+
+  const openJob = await db
+    .prepare(`${queueJob} WHERE plate = ? AND ${isOpen} ORDER BY id LIMIT 1`)
+    .bind(input.plate)
+    .first<QueueJob>();
+  if (openJob === null) throw new Error("The new job is not in the database");
+  return { outcome: "plate_has_open_job", job: openJob };
 }
 
+/**
+ * The job that this request added. The status is the one that the first answer had, because a request
+ * that comes again gets the same answer.
+ */
 function findJobOfRequest(db: D1Database, requestNumber: string): Promise<QueueJob | null> {
   return db
-    .prepare(`${queueJob} WHERE id = (SELECT job_id FROM job_event WHERE request_number = ?)`)
+    .prepare(
+      `SELECT id, plate, customer_name AS customerName, problem, 'waiting' AS status FROM job
+       WHERE id = (SELECT job_id FROM job_event WHERE request_number = ?)`,
+    )
     .bind(requestNumber)
     .first<QueueJob>();
 }

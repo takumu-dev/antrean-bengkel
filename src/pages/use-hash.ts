@@ -1,14 +1,14 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useReducer } from "preact/hooks";
 
 /**
  * The part of the address after "#" selects the screen. Thus the "back" button of the phone works, and
  * the server needs one file only.
  */
 export function useHash(): string {
-  const [hash, setHash] = useState(window.location.hash);
+  const [, showAgain] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     function follow(): void {
-      setHash(window.location.hash);
+      showAgain(undefined);
       // A new screen starts at its top.
       window.scrollTo(0, 0);
     }
@@ -17,5 +17,6 @@ export function useHash(): string {
       window.removeEventListener("hashchange", follow);
     };
   }, []);
-  return hash;
+  // The address changes before its event comes. A copy in the state would be old until then.
+  return window.location.hash;
 }
