@@ -4,6 +4,7 @@ import type { Job, JobStatus } from "../shared/job.ts";
 import { changeJobStatus, fetchJobs } from "./api.ts";
 import { formatPlate } from "./plate.ts";
 import { startRegularUpdates } from "./regular-updates.ts";
+import { StatusWord } from "./screens/parts.tsx";
 import { text } from "./text.ts";
 
 const updateIntervalMs = 10_000;
@@ -45,6 +46,9 @@ export function QueuePage(): JSX.Element {
       {jobs.map((job) => (
         <JobCard key={job.id} job={job} onChange={(status) => void changeStatus(job, status)} />
       ))}
+      <a class="button second" href="/contoh/">
+        {text.seeSampleScreens}
+      </a>
     </>
   );
 }
@@ -59,9 +63,9 @@ function JobCard({ job, onChange }: JobCardProps): JSX.Element {
   const nextStatus = job.status === "waiting" ? "in_repair" : "waiting";
 
   return (
-    <article class={`job ${job.status}`} aria-label={plate}>
-      <h2>{plate}</h2>
-      <p class="status">{text.status[job.status]}</p>
+    <article class={`card ${job.status}`} aria-label={plate}>
+      <h2 class="plate">{plate}</h2>
+      <StatusWord status={job.status} />
       <button
         type="button"
         onClick={() => {

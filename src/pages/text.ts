@@ -1,4 +1,5 @@
-import type { JobStatus } from "../shared/job.ts";
+import type { JobState } from "./screens/job.ts";
+import type { StaffRole } from "./screens/staff-member.ts";
 
 /** All Indonesian text of the pages. */
 export const text = {
@@ -6,10 +7,214 @@ export const text = {
   status: {
     waiting: "Menunggu",
     in_repair: "Dikerjakan",
-  } satisfies Record<JobStatus, string>,
+    waiting_for_parts: "Menunggu suku cadang",
+    ready: "Siap diambil",
+    collected: "Sudah diambil",
+    cancelled: "Dibatalkan",
+  } satisfies Record<JobState, string>,
   changeTo: {
     waiting: "Kembalikan ke antrean",
     in_repair: "Mulai kerjakan",
-  } satisfies Record<JobStatus, string>,
+  },
   notSaved: "Perubahan tidak tersimpan. Coba lagi.",
+  seeSampleScreens: "Lihat contoh semua layar",
+
+  back: "Kembali",
+  no: "Batal",
+  save: "Simpan",
+  required: "Wajib diisi",
+  plate: "Nomor plat",
+  customerName: "Nama pelanggan",
+  problem: "Keluhan",
+  roles: {
+    owner: "Pemilik",
+    front_desk: "Meja depan",
+    mechanic: "Mekanik",
+  } satisfies Record<StaffRole, string>,
+  motorcycles: (count: number) => `${count.toString()} motor`,
+  inFront: (count: number) =>
+    count === 0 ? "Tidak ada motor di depan" : `${count.toString()} motor di depan`,
+
+  signIn: {
+    title: "Masuk",
+    name: "Nama",
+    pin: "PIN (6 angka)",
+    submit: "Masuk",
+  },
+
+  queue: {
+    title: "Antrean",
+    group: (status: string, count: number) => `${status} (${count.toString()})`,
+    add: "Tambah motor",
+    onlyFor: (mechanic: string) => `Untuk ${mechanic}`,
+    repairedBy: (mechanic: string) => `Mekanik: ${mechanic}`,
+  },
+
+  myWork: {
+    title: "Pekerjaan saya",
+    takeNext: "Kerjakan motor berikutnya",
+    waitingForYou: (count: number) => `${count.toString()} motor menunggu untuk Anda`,
+    nothingWaits: "Tidak ada motor yang menunggu untuk Anda.",
+    waitingForOthers: (count: number) => `${count.toString()} motor menunggu mekanik lain.`,
+    noJobs: "Anda belum mengerjakan motor.",
+    takeOneMore: (plate: string) =>
+      `${plate} masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?`,
+    yes: "Ya, kerjakan",
+  },
+
+  jobForm: {
+    addTitle: "Tambah motor",
+    correctTitle: "Perbaiki data",
+    add: "Tambah motor",
+    plateHint: "Contoh: B 1234 XYZ",
+    plateLength: "Nomor plat berisi 2 sampai 12 huruf dan angka",
+    plateIsUnusual:
+      "Nomor ini tidak seperti plat biasa. Periksa lagi. Nomor sementara boleh dipakai.",
+    namedMechanic: "Mekanik yang diminta (boleh kosong)",
+    anyMechanic: "Siapa saja",
+    status: "Status",
+    repairMechanic: "Dikerjakan oleh",
+    chooseMechanic: "Pilih mekanik",
+    alreadyOpen: (plate: string, status: string) =>
+      `${plate} sudah ada di antrean dengan status "${status}". Tetap tambahkan?`,
+    addAnyway: "Ya, tambahkan",
+  },
+
+  job: {
+    title: "Detail motor",
+    moveTo: {
+      in_repair: "Lanjut kerjakan",
+      waiting_for_parts: "Tunggu suku cadang",
+      ready: "Selesai, siap diambil",
+      collected: "Sudah diambil pelanggan",
+    },
+    backToReady: "Kembalikan ke Siap diambil",
+    nameDeleted: "Nama sudah dihapus",
+    namedMechanic: "Mekanik yang diminta",
+    repairMechanic: "Dikerjakan oleh",
+    nobodyYet: "Belum ada",
+    showQrCode: "Tampilkan kode QR",
+    correct: "Perbaiki data",
+    cancel: "Batalkan",
+    cancelQuestion: (plate: string) =>
+      `Yakin mau membatalkan ${plate}? Pembatalan tidak bisa diubah lagi.`,
+    yesCancel: "Ya, batalkan",
+    noCancel: "Tidak",
+    history: "Riwayat",
+    added: "Motor ditambahkan",
+    corrected: "Data diperbaiki",
+  },
+
+  qr: {
+    code: "Kode QR",
+    explanation:
+      "Minta pelanggan memindai kode ini dengan kamera HP untuk melihat status motornya.",
+    openCustomerPage: "Buka halaman pelanggan",
+    done: "Selesai",
+  },
+
+  customer: {
+    title: "Status motor Anda",
+    inFront: (count: number) =>
+      count === 0
+        ? "Tidak ada motor di depan motor Anda."
+        : `${count.toString()} motor di depan motor Anda.`,
+    explanation: {
+      in_repair: "Mekanik sedang mengerjakan motor Anda.",
+      waiting_for_parts: "Suku cadang untuk motor Anda belum datang.",
+      ready: "Motor Anda sudah selesai. Silakan ambil di bengkel.",
+      collected: "Terima kasih atas kunjungan Anda.",
+      cancelled: "Silakan tanya ke meja depan.",
+    },
+  },
+
+  report: {
+    title: "Laporan harian",
+    dayBefore: "Hari sebelumnya",
+    dayAfter: "Hari berikutnya",
+    repairsDone: "Selesai dikerjakan",
+    collected: "Sudah diambil",
+    forEachMechanic: "Selesai per mekanik",
+    nothingDone: "Tidak ada motor yang selesai pada hari itu.",
+  },
+
+  search: {
+    title: "Cari motor",
+    label: "Nomor plat atau sebagian",
+    submit: "Cari",
+    tooShort: "Ketik 3 huruf atau angka, atau lebih",
+    nothingFound: "Tidak ada motor dengan nomor itu.",
+  },
+
+  staff: {
+    title: "Karyawan",
+    add: "Tambah karyawan",
+    name: "Nama",
+    roles: "Peran",
+    pin: "PIN (6 angka)",
+    pinLength: "PIN harus 6 angka",
+    pinTooEasy: "PIN ini terlalu mudah ditebak",
+    nameTaken: "Nama ini sudah dipakai",
+    chooseRole: "Pilih satu peran atau lebih",
+    accessStopped: "Akses dihentikan",
+    newPin: "Buat PIN baru",
+    newPinHint: "Setelah PIN diganti, karyawan ini harus masuk lagi di semua HP.",
+    pinChanged: "PIN sudah diganti.",
+    stopAccess: "Hentikan akses",
+    stopQuestion: (name: string) =>
+      `Hentikan akses ${name}? ${name} akan keluar dari semua HP dan PIN lama tidak berlaku lagi.`,
+    yesStop: "Ya, hentikan",
+    remove: "Hapus karyawan",
+    removeQuestion: (name: string) =>
+      `Hapus ${name} dari daftar karyawan? Nama ini tetap ada di data motor dan laporan lama.`,
+    yesRemove: "Ya, hapus",
+    lastOwner:
+      "Ini satu-satunya pemilik, jadi aksesnya tidak bisa dihentikan dan namanya tidak bisa dihapus.",
+    tvAddress: "Alamat TV",
+    tvExplanation: "Buka alamat ini di TV ruang tunggu.",
+    openTv: "Buka layar TV",
+    newTvAddress: "Buat alamat TV baru",
+    newTvQuestion: "Buat alamat TV baru? Alamat lama tidak berlaku lagi.",
+    yesNewTv: "Ya, buat baru",
+  },
+
+  navigation: {
+    queue: "Antrean",
+    "my-work": "Pekerjaan saya",
+    report: "Laporan",
+    search: "Cari",
+    staff: "Karyawan",
+  },
+
+  /** The start page and the data of the sample screens. */
+  sample: {
+    note: "Data contoh. Tidak ada yang disimpan.",
+    changeRole: "Ganti peran",
+    title: "Coba aplikasi antrean",
+    chooseRole: "Pilih peran untuk melihat layarnya.",
+    customer: "Pelanggan",
+    tv: "TV ruang tunggu",
+    explanation: {
+      front_desk: "Menambah motor dan mengatur antrean",
+      mechanic: "Mengerjakan motor berikutnya di antrean",
+      owner: "Laporan, karyawan, dan semua tugas meja depan",
+      customer: "Melihat status satu motor di HP",
+      tv: "Nomor plat dan status semua motor",
+    },
+    anyPin: "Ini contoh. Langsung tekan Masuk, PIN boleh kosong.",
+    onlyOnOtherDevice:
+      "Motor ini hanya ada di HP atau laptop yang menambahkannya, karena ini hanya contoh.",
+    problems: {
+      oil: "Ganti oli dan filter udara",
+      tire: "Ban belakang bocor",
+      brake: "Rem depan bunyi",
+      service: "Servis rutin",
+      clutch: "Kampas kopling habis",
+      lamp: "Lampu depan mati",
+      chain: "Rantai kendur",
+      engine: "Mesin susah hidup",
+      battery: "Aki lemah",
+      brakePads: "Ganti kampas rem",
+    },
+  },
 } as const;

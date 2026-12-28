@@ -1,0 +1,143 @@
+import {
+  isOpenState,
+  jobsToTake,
+  type Job,
+  type JobEvent,
+  type JobInput,
+  type JobState,
+} from "../screens/job.ts";
+import type { Correction } from "../screens/job-form.tsx";
+import type { DayReport } from "../screens/report.tsx";
+import { dayOf } from "../screens/shop-time.ts";
+import type { StaffMember } from "../screens/staff-member.ts";
+import { sampleJobs, sampleNow, sampleReports, sampleStaff } from "./sample-data.ts";
+
+/**
+ * The data of the sample screens. It exists only in the memory of the page, so a reload brings the
+ * first data back. The server gets nothing.
+ */
+export interface SampleShop {
+  readonly jobs: readonly Job[];
+  readonly staff: readonly StaffMember[];
+  readonly tvCode: string;
+}
+
+export const firstSampleShop: SampleShop = {
+  jobs: sampleJobs,
+  staff: sampleStaff,
+  tvCode: "K7MPWX4RHT9C",
+};
+
+export function addJob(shop: SampleShop, input: JobInput, staffName: string): SampleShop {
+  const job: Job = {
+    ...input,
+    id: nextJobId(shop),
+    status: "waiting",
+    repairMechanic: null,
+    readyTime: null,
+    closingTime: null,
+    history: [event("added", staffName)],
+  };
+  return { ...shop, jobs: [...shop.jobs, job] };
+}
+
+export function nextJobId(shop: SampleShop): number {
+  return Math.max(...shop.jobs.map((job) => job.id)) + 1;
+}
+
+export function takeNext(shop: SampleShop, mechanic: string): SampleShop {
+  const next = jobsToTake(mechanic, shop.jobs)[0];
+  if (next === undefined) return shop;
+  return changeJob(shop, next.id, (job) => ({
+    ...setStatus(job, "in_repair", mechanic),
+    repairMechanic: mechanic,
+  }));
+}
+
+export function changeStatus(
+  shop: SampleShop,
+  jobId: number,
+  status: JobState,
+  staffName: string,
+): SampleShop {
+  return changeJob(shop, jobId, (job) => setStatus(job, status, staffName));
+}
+
+export function correctJob(
+  shop: SampleShop,
+  jobId: number,
+  { status, ...data }: Correction,
+  staffName: string,
+): SampleShop {
+  return changeJob(shop, jobId, (job) => {
+    const corrected = {
+      ...job,
+      ...data,
+      history: [...job.history, event("corrected", staffName)],
+    };
+    return status === job.status ? corrected : setStatus(corrected, status, staffName);
+  });
+}
+
+function changeJob(shop: SampleShop, jobId: number, change: (job: Job) => Job): SampleShop {
+  return { ...shop, jobs: shop.jobs.map((job) => (job.id === jobId ? change(job) : job)) };
+}
+
+function setStatus(job: Job, status: JobState, staffName: string): Job {
+  return {
+    ...job,
+    status,
+    readyTime: readyTimeAfter(job, status),
+    closingTime: isOpenState(status) ? null : sampleNow,
+    history: [...job.history, event(status, staffName)],
+  };
+}
+
+function readyTimeAfter(job: Job, status: JobState): Date | null {
+  if (status === "ready") return job.readyTime ?? sampleNow;
+  return status === "collected" || status === "cancelled" ? job.readyTime : null;
+}
+
+function event(change: JobEvent["change"], staffName: string): JobEvent {
+  return { change, staffName, time: sampleNow };
+}
+
+/** Section 5.6 of the specification. */
+export function reportOf(shop: SampleShop, day: string): DayReport {
+  if (day !== dayOf(sampleNow)) {
+    return sampleReports.get(day) ?? { collected: 0, repairsByMechanic: [] };
+  }
+  const repairs = shop.jobs.filter(
+    (job) => job.status !== "cancelled" && job.readyTime !== null && dayOf(job.readyTime) === day,
+  );
+  const names = [...new Set(repairs.map((job) => job.repairMechanic ?? ""))].sort();
+  return {
+    collected: shop.jobs.filter(
+      (job) =>
+        job.status === "collected" && job.closingTime !== null && dayOf(job.closingTime) === day,
+    ).length,
+    repairsByMechanic: names.map((name) => ({
+      name,
+      count: repairs.filter((job) => job.repairMechanic === name).length,
+    })),
+  };
+}
+
+export function changeStaffMember(
+  shop: SampleShop,
+  id: number,
+  change: Partial<StaffMember>,
+): SampleShop {
+  return {
+    ...shop,
+    staff: shop.staff.map((member) => (member.id === id ? { ...member, ...change } : member)),
+  };
+}
+
+export function newTvCode(shop: SampleShop): SampleShop {
+  // No similar pairs such as 0 and O, because a person types the code with a remote control.
+  const signs = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const numbers = crypto.getRandomValues(new Uint8Array(12));
+  const tvCode = Array.from(numbers, (number) => signs.charAt(number % signs.length)).join("");
+  return { ...shop, tvCode };
+}

@@ -5,7 +5,8 @@ a motorcycle repair shop. Staff see the same list on all their devices, and
 customers see when their motorcycle is ready.
 
 The project is at its start, and there is no release yet. Now the app shows one
-sample job. A change of its status shows on all open pages.
+sample job. A change of its status shows on all open pages. A second page shows
+all screens of version 1 with sample data.
 
 ## Start the app
 
@@ -19,6 +20,13 @@ pnpm start
 Open <http://localhost:8787>. The app runs on your computer with a local
 database, and you need no account. The database keeps its data after a restart.
 To start again with new sample data, delete the folder `.wrangler/state`.
+
+## Try all screens
+
+Open <http://localhost:8787/contoh/>, or press "Lihat contoh semua layar" on the
+first page. You can go through the screens as the front desk, a mechanic, the
+owner, a customer and the TV. The data is only in the memory of the page. The
+server gets nothing, and a reload brings the first sample data back.
 
 ## Try the app on a phone
 
