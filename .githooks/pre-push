@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs all checks on each commit that becomes the end of a branch on the server.
+set -eu
+while read -r _ commit _ _; do
+  # A deleted branch has a commit number of zeros.
+  case "$commit" in *[!0]*) ;; *) continue ;; esac
+  scripts/check-commit.sh "$commit" </dev/null
+done

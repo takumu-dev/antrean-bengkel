@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "antrean-bengkel",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  "assets": {
+    "directory": "dist",
+    "run_worker_first": ["/api/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "antrean-bengkel",
+      // The local database needs an id, but not a real one. Production gets its own environment.
+      "database_id": "local",
+      "migrations_dir": "migrations",
+    },
+  ],
+}

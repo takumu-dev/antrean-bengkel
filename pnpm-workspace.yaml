@@ -1,0 +1,4 @@
+# These packages work without their install scripts, so the scripts do not run.
+allowBuilds:
+  esbuild: false
+  workerd: false
