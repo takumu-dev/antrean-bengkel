@@ -52,20 +52,33 @@ async function readNewJob(request: Request): Promise<NewJob | undefined> {
     return undefined;
   }
   if (typeof body !== "object" || body === null) return undefined;
+  const earlierRequestNumbers = readEarlierRequestNumbers(body);
+  if (earlierRequestNumbers === undefined) return undefined;
 
   const input = {
     plate: normalizePlate(readText(body, "plate")),
     customerName: readText(body, "customerName"),
     problem: readText(body, "problem"),
     requestNumber: readText(body, "requestNumber"),
+    earlierRequestNumbers,
     acceptsSecondJob: "acceptsSecondJob" in body && body.acceptsSecondJob === true,
   };
   const isCorrect =
     hasPlateLength(input.plate) &&
     hasLength(input.customerName, maxLength.customerName) &&
     hasLength(input.problem, maxLength.problem) &&
-    /^[0-9a-f-]{36}$/.test(input.requestNumber);
+    isRequestNumber(input.requestNumber);
   return isCorrect ? input : undefined;
+}
+
+function isRequestNumber(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f-]{36}$/.test(value);
+}
+
+/** Most requests have no earlier tries. Returns `undefined` if the list is wrong. */
+function readEarlierRequestNumbers(body: object): readonly string[] | undefined {
+  const value: unknown = "earlierRequestNumbers" in body ? body.earlierRequestNumbers : [];
+  return Array.isArray(value) && value.every(isRequestNumber) ? value : undefined;
 }
 
 /** The text without spaces at its ends, or an empty text if there is none. */
