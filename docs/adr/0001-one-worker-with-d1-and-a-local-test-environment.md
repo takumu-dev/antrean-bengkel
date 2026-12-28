@@ -26,6 +26,7 @@ for a test on phones.
 - The address of the tunnel changes at each start, so the app must not contain a
   host name.
 - The local server has development tools under `/cdn-cgi/`, for example a
-  database viewer. Wrangler blocks these paths only for a tunnel that it starts
-  itself. Thus `scripts/tunnel.sh` uses `wrangler dev --tunnel`. Do not start
-  `cloudflared` separately for this server.
+  database viewer. It refuses these paths for a host name that is not local, and
+  Wrangler blocks them in a tunnel that it starts. Thus `scripts/tunnel.sh` uses
+  `wrangler dev --tunnel`. Do not use a tunnel that changes the host name of the
+  request to `localhost`.

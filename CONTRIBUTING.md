@@ -5,7 +5,8 @@ Read the [code rules](docs/coding-conventions.md) and the
 
 ## Checks
 
-Run all checks before you open a pull request:
+One command checks the format, the types and the rules of the code, and runs all
+tests:
 
 ```sh
 pnpm run check
@@ -14,6 +15,25 @@ pnpm run check
 The browser tests need a Chromium browser. Install the one of Playwright with
 `pnpm exec playwright install chromium`, or give the path of an installed one in
 the variable `CHROMIUM_PATH`.
+
+The checks run on the computer of the developer before each push. Turn this on
+one time in each clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The hook runs `scripts/check-commit.sh`. It checks a clean copy of the commit,
+so that a file that is not in the commit cannot hide a failure. After the push,
+a maintainer shows the result on the pull request as "Local checks":
+
+```sh
+scripts/check-commit.sh --report
+```
+
+GitHub Actions runs the same command for each pull request when it is available.
+Read the code of a pull request from another person before you run its checks,
+because the checks run that code on your computer.
 
 ## Branches
 
