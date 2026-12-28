@@ -1,0 +1,8 @@
+{
+  // The configuration files of the tools. Each folder with code has its own tsconfig.json, because
+  // the Worker, the pages and the tests run in different environments.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["*.ts"],
+  "exclude": ["worker-configuration.d.ts"]
+}

@@ -4,4 +4,53 @@ Antrean Bengkel ("workshop queue") is a web app that replaces the paper queue of
 a motorcycle repair shop. Staff see the same list on all their devices, and
 customers see when their motorcycle is ready.
 
-The project is at its start, and there is no release yet.
+The project is at its start, and there is no release yet. Now the app shows one
+sample job. A change of its status shows on all open pages.
+
+## Start the app
+
+You need Node.js 24 and [pnpm](https://pnpm.io).
+
+```sh
+pnpm install
+pnpm start
+```
+
+Open <http://localhost:8787>. The app runs on your computer with a local
+database, and you need no account. The database keeps its data after a restart.
+To start again with new sample data, delete the folder `.wrangler/state`.
+
+## Try the app on a phone
+
+You also need
+[cloudflared](https://developers.cloudflare.com/tunnel/downloads/).
+
+```sh
+pnpm run tunnel
+```
+
+This starts the app and prints a public link and its QR code. The link changes
+each time. All people who have the link can use the app, so use sample data only
+and stop it after the test:
+
+```sh
+pnpm run tunnel:stop
+```
+
+## Repository
+
+| Folder         | Contents                                          |
+| -------------- | ------------------------------------------------- |
+| `src/worker/`  | The server: a Cloudflare Worker                   |
+| `src/pages/`   | The pages, made with Preact                       |
+| `src/shared/`  | Types and rules that the server and the pages use |
+| `migrations/`  | The changes of the database, in sequence          |
+| `sample-data/` | Data for the local database                       |
+| `test/`        | Tests of the API and tests in a browser           |
+
+Read more:
+
+- [Specification of version 1](docs/specs/queue-app-v1.md)
+- [Words of the project](GLOSSARY.md)
+- [Decisions](docs/adr/)
+- [How to contribute](CONTRIBUTING.md)

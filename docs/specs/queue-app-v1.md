@@ -1,0 +1,400 @@
+# Repair shop queue app: specification of version 1
+
+Status: draft.
+
+## 1. Problem
+
+A motorcycle repair shop keeps its queue on paper. Three mechanics repair about 25 motorcycles a day. Only a person beside the paper can see the queue. Customers must ask the front desk when their motorcycle is ready. The count of the repairs at the end of the day is manual work.
+
+## 2. Solution
+
+One web app replaces the paper queue. Staff see the same list on their phones and on the front desk laptop. A TV in the waiting room shows the plate number and the status of each motorcycle. Each customer gets a private link by QR code. The owner of the shop sees a daily report.
+
+All screens are in Indonesian. The time zone is `Asia/Jakarta` (UTC+7, no summer time).
+
+### Not in version 1
+
+- Prices and invoices. This is the first item for a later version.
+- Spare parts stock.
+- WhatsApp or other messages to customers.
+- Bookings.
+- An estimated time for the customer.
+- Work without an internet connection. Staff use mobile data when the Wi-Fi stops.
+
+## 3. Glossary
+
+| Word            | Meaning                                                                                                                             |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Job             | One visit of one motorcycle to the shop. The same plate can have many jobs over time.                                               |
+| Status          | One of the five states of a job: waiting, in repair, waiting for parts, ready, collected.                                           |
+| Cancelled       | The end of a job that the shop does not complete. It is not one of the five statuses.                                               |
+| Open job        | A job that is not collected and not cancelled.                                                                                      |
+| Closed job      | A job that is collected or cancelled.                                                                                               |
+| Named mechanic  | The mechanic that the front desk gives a job to, for example because the customer asked for them. A job can have no named mechanic. |
+| Repair mechanic | The mechanic who does the repair. The job gets this name when a mechanic takes it.                                                  |
+| Queue order     | The order in which the server saved the jobs. The clock of a phone has no effect.                                                   |
+| Number in front | The number of waiting jobs that must start before this job. See section 5.2.                                                        |
+| Completed job   | A job that reached "ready" and is not cancelled. See section 5.6.                                                                   |
+| Customer link   | A private address that shows one job.                                                                                               |
+| TV address      | A private address that shows the TV page.                                                                                           |
+| Job history     | The list of changes to a job: who, what and when.                                                                                   |
+
+"Named mechanic" and "repair mechanic" are two different fields. The queue rule uses the first one. The report uses the second one. With one field, a correction from "in repair" to "waiting" would lose the mechanic that the customer asked for.
+
+## 4. Users and roles
+
+| Role       | Can do                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Owner      | All that the front desk can do. Also: read the daily report, manage staff, stop a sign-in, make a new TV address.          |
+| Front desk | Add, correct and cancel a job. Give a job to a named mechanic. Mark a job as collected. Show the QR code. Search old jobs. |
+| Mechanic   | See the queue. Take the next job. Change the status of a job of which they are the repair mechanic.                        |
+| TV         | Read plate numbers and statuses. No sign-in.                                                                               |
+| Customer   | Read one job through the customer link. No sign-in.                                                                        |
+
+One staff member can have more than one role. The server checks the role at each request. To hide a button is not a check.
+
+### User stories
+
+1. As front desk staff, I add a motorcycle in less than 30 seconds, so that the customer does not wait.
+2. As front desk staff, I see a warning when the plate already has an open job, so that I do not add it two times.
+3. As front desk staff, I give a job to the mechanic that the customer asked for.
+4. As front desk staff, I correct a mistake or cancel a job, so that the list is always true.
+5. As a mechanic, I press one button to get the next motorcycle, so that I do not walk to the front desk.
+6. As a mechanic, I change the status with one tap.
+7. As a customer, I see on the TV or on my phone when my motorcycle is ready.
+8. As a customer, I see how many motorcycles must start before mine.
+9. As the owner, I see each day how many repairs are done, in total and for each mechanic.
+10. As the owner or front desk staff, I find an old job by its plate number.
+11. As the owner, I stop the sign-in of a staff member immediately when a phone is lost or a person leaves.
+
+## 5. Rules
+
+### 5.1 Status flow
+
+```
+              mechanic takes            repair done         customer collects
+  WAITING ---------------> IN REPAIR ---------------> READY ---------------> COLLECTED
+                            |     ^
+               part missing |     | part arrives
+                            v     |
+                        WAITING FOR PARTS
+
+  Front desk: each open job -> CANCELLED
+```
+
+Normal changes:
+
+| From              | To                | Who                               | Effect                                          |
+| ----------------- | ----------------- | --------------------------------- | ----------------------------------------------- |
+| (new)             | Waiting           | Front desk                        | The job gets the next place in the queue order. |
+| Waiting           | In repair         | Mechanic, with "take next" only   | The mechanic becomes the repair mechanic.       |
+| In repair         | Waiting for parts | Repair mechanic, front desk       | The repair mechanic does not change.            |
+| Waiting for parts | In repair         | Repair mechanic, front desk       | The job does not go back into the queue.        |
+| In repair         | Ready             | Repair mechanic, front desk       | The server saves the ready time.                |
+| Ready             | Collected         | Front desk                        | The server saves the closing time.              |
+| Each open status  | Cancelled         | Front desk, after "Are you sure?" | The server saves the closing time.              |
+
+Corrections by the front desk:
+
+- The front desk can set an open job to waiting, in repair, waiting for parts or ready.
+- In repair, waiting for parts and ready each need a repair mechanic. If the job has none, the app asks for the name.
+- A correction to waiting removes the repair mechanic. The named mechanic and the place in the queue order stay the same.
+- A correction from ready to an earlier status removes the ready time.
+- The front desk can correct collected to ready for 24 hours. The ready time stays the same. After 24 hours, the job is final.
+- A cancelled job is final. The front desk adds the motorcycle again if necessary.
+- The front desk can correct the plate number, the customer name, the problem and the named mechanic of an open job.
+- The front desk can change the repair mechanic of an open job, for example when a mechanic goes home.
+
+### 5.2 Queue rule and number in front
+
+**Queue rule.** "Take next" gives a mechanic the oldest waiting job that has their name as named mechanic, or that has no named mechanic. "Oldest" uses the queue order. A mechanic cannot select a different job.
+
+**Number in front.** For a waiting job J, count the waiting jobs that are earlier in the queue order and that have:
+
+- no named mechanic, or
+- the same named mechanic as J.
+
+A job with no named mechanic counts only the earlier jobs with no named mechanic.
+
+Example, when all six jobs wait:
+
+| Queue order | Named mechanic | Number in front | Jobs in front |
+| ----------- | -------------- | --------------- | ------------- |
+| 1           | none           | 0               | none          |
+| 2           | Budi           | 1               | 1             |
+| 3           | none           | 1               | 1             |
+| 4           | Andi           | 2               | 1, 3          |
+| 5           | Budi           | 3               | 1, 2, 3       |
+| 6           | none           | 2               | 1, 3          |
+
+These statements must always be true:
+
+- "Take next" never starts a job with a number in front that is more than 0.
+- A new job never changes the number of an earlier job.
+- The number of a job goes up only after a correction by the front desk, or a change of a named mechanic.
+- Only waiting jobs have a number in front.
+
+**Rejected rule:** a mechanic first takes all jobs with their own name. With that rule, a later customer can start before a customer who sees 0.
+
+### 5.3 "Take next" in special cases
+
+- **Two mechanics press at the same time.** Each one gets a different job. If only one job is left, the second mechanic sees that no job waits for them.
+- **The mechanic still has a job in repair.** The app shows the plate of that job and asks "Are you sure?". The mechanic can then take one more job. A job with status waiting for parts does not cause this question, because the mechanic is free.
+- **No permitted job waits.** The app says so. It also says how many jobs wait for other mechanics.
+
+### 5.4 Add a job
+
+- The plate number is necessary. The customer name and the problem are necessary.
+- The server removes spaces and other signs from the plate and changes it to capital letters, for example `d 1234-abc` becomes `D1234ABC`. The screens show `D 1234 ABC`.
+- A plate has 2 to 12 letters and digits. If it does not have the usual Indonesian shape, the app shows a note, but it accepts the plate. New motorcycles can have a temporary number.
+- If the plate already has an open job, the app shows that job and asks if the front desk wants to continue. It does not block.
+- After the job is saved, the laptop shows the QR code of the customer link.
+
+### 5.5 Changes that must not get lost or happen two times
+
+- The app says "saved" only after the server confirms the change.
+- If the connection fails, the app says that the change is not saved. It keeps the text in the form.
+- Each change has a request number that the phone makes. If the phone sends the same request again, the server does the change one time and gives the same answer.
+- Each job has a version number. If another person changed the job first, the server refuses the change, and the app shows the new data.
+- A change and its row in the job history are saved together, or not at all.
+
+### 5.6 Daily report
+
+For one selected day in `Asia/Jakarta`, the report shows:
+
+- **Repairs done:** jobs with a ready time on that day that are not cancelled.
+- **Collected:** jobs with status collected and a closing time on that day.
+- **Repairs for each mechanic:** the repairs done, divided by repair mechanic. The sum is equal to "repairs done".
+
+A job counts one time, on the last day on which it reached ready. If the front desk corrects a job from ready to an earlier status, the report of the earlier day goes down by one. The report shows a removed staff member with their name.
+
+### 5.7 Old jobs
+
+- The owner and the front desk search by plate number, or by a part of it with 3 or more characters. The newest job is first. Mechanics cannot search. Only the owner can read the daily report.
+- The result shows the dates, the status, the problem, the mechanic, the customer name and the job history.
+- The app keeps all jobs. One year after the closing time, a daily task deletes the customer name. The search then shows that the name is deleted.
+- The job history never contains a customer name. When the front desk corrects a name, the history says only that the name changed. If it kept the old value, the deletion would not be complete.
+- The daily task runs at 01:00 WIB (18:00 UTC). If a run fails, the next run deletes all names that are due.
+
+## 6. Access
+
+### 6.1 Sign-in
+
+- Staff sign in with a name and a PIN of 6 digits. The owner sets the PIN. The app refuses easy PINs such as `000000` and `123456`.
+- The staff member types the name. The page does not show a list of names, because all people on the internet can open it. The phone remembers the last name.
+- A sign-in stays valid for 30 days on that phone, counted from the sign-in.
+- Five wrong PINs in sequence lock the name for 15 minutes. Phones that are already signed in continue to work.
+- The app gives the same answer for a wrong PIN and for an unknown name.
+- There is also a limit on wrong tries from one internet address, because an attacker can try one PIN on many names. All devices of the shop share one address, so this limit is higher: 30 wrong tries in 15 minutes.
+
+### 6.2 Staff
+
+- The owner adds a staff member with a name, one or more roles and a PIN. Two active staff members cannot have the same name.
+- **Stop sign-in.** The app asks "Are you sure?" first. Then all sign-ins of that person end and the PIN does not work any more. The next request from each of their phones fails. A list that is on the screen goes away at the next update, in about 10 seconds.
+- **Set a new PIN.** This also ends all sign-ins of that person.
+- **Remove.** This stops the sign-in and removes the name from all lists of active staff. Old jobs and reports keep the name.
+- When a stopped or removed mechanic is the named mechanic of a waiting job, or the repair mechanic of a job that is not ready, the front desk sees a notice with these jobs. The front desk then gives each job to another mechanic or removes the name.
+- The last owner cannot be removed. For the last owner, "stop sign-in" is not available. They set a new PIN, which ends all other sign-ins.
+- **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours.
+
+### 6.3 Customer link
+
+- The address is `/s/<code>`. The code has 128 random bits.
+- The page shows the plate number, the status and, for a waiting job, the number in front. It does not show the customer name, the problem or a mechanic.
+- The link stops 24 hours after the job is closed. The page then says that the link has ended and shows no job data. An unknown code gives the same page.
+- For a cancelled job, the page shows "Dibatalkan" until the link stops.
+- A correction of the plate number does not change the link.
+- The front desk can show the QR code again from the job.
+
+### 6.4 TV address
+
+- The address is `/tv/<code>`. The code has 12 characters without similar pairs such as `0` and `O`, because a person types it with a remote control.
+- The page shows the plate number and the status of all open jobs, and nothing else.
+- The owner can make a new TV address. The old address then stops.
+
+### 6.5 Protection
+
+- Each request that changes data must come from the pages of the app. The server checks the origin and the sign-in cookie. Scripts cannot read the cookie.
+- The database keeps only a hash of the sign-in token.
+- A slow PIN hash does not fit in the CPU time of the free hosting plan. The app uses a keyed hash (HMAC-SHA-256) with a different salt for each person and a secret that is not in the database. A PIN of 6 digits has only one million values. If a person steals the database and the secret, they can find all PINs quickly. The lock protects against tries through the internet.
+- Search engines do not index any page. Pages with a private address send no referrer.
+- Logs contain no PIN, no customer name and no private address.
+
+## 7. Screens
+
+| Screen   | Indonesian title  | Users             | Main content                                                                        |
+| -------- | ----------------- | ----------------- | ----------------------------------------------------------------------------------- |
+| Sign-in  | Masuk             | Staff             | Name, PIN                                                                           |
+| Queue    | Antrean           | Staff             | Open jobs in groups by status. Waiting jobs in queue order with the number in front |
+| My work  | Pekerjaan saya    | Mechanic          | The button "take next", and the jobs of this mechanic                               |
+| Add      | Tambah motor      | Front desk        | Plate, name, problem, named mechanic (optional)                                     |
+| Job      | Detail motor      | Staff             | Data, status buttons, job history. Front desk: correct, cancel, QR code             |
+| TV       | (no title)        | Waiting room      | Plate and status                                                                    |
+| Customer | Status motor Anda | Customer          | Plate, status, number in front                                                      |
+| Report   | Laporan harian    | Owner             | Numbers of one day, buttons for the day before and after                            |
+| Search   | Cari motor        | Owner, front desk | Plate search                                                                        |
+| Staff    | Karyawan          | Owner             | Staff, roles, new PIN, stop sign-in, remove, TV address                             |
+
+Status words:
+
+| Status            | Word on all screens  |
+| ----------------- | -------------------- |
+| Waiting           | Menunggu             |
+| In repair         | Dikerjakan           |
+| Waiting for parts | Menunggu suku cadang |
+| Ready             | Siap diambil         |
+| Collected         | Sudah diambil        |
+| Cancelled         | Dibatalkan           |
+
+Rules for all screens:
+
+- A status has a word and a color. The color alone never gives the information.
+- Buttons are 48 px high or more. Text contrast is 4.5 to 1 or more.
+- All Indonesian text is in one file, so that a person can check it without the code.
+
+**TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. If all jobs do not fit, the page shows the next part after 10 seconds.
+
+**Updates.** Staff pages and the TV ask the server for new data each 10 seconds. The customer page asks each 30 seconds. A page that is not visible does not ask. When it becomes visible again, it asks immediately.
+
+**Connection lost.** After two failed updates, the staff pages, the TV and the customer page keep the last data. They show that the connection is lost and the time of the last update. They continue to try.
+
+## 8. Technical design
+
+### 8.1 Parts
+
+- One Cloudflare Worker in TypeScript serves the pages and the API.
+- One D1 database (SQLite) stores the data.
+- The pages are a small Preact app. The Worker serves them as static files. Requests to static files do not count against the daily limit.
+- One Cron Trigger starts the daily task. Cron Triggers use UTC.
+
+There are two separate environments. Each one has its own database and its own secret.
+
+- **Test** runs on the computer of the developer, with `wrangler dev` and a local D1 database. It needs no hosting account. It contains only sample data.
+- **Production** runs on Cloudflare. It starts in delivery step 7.
+
+**Links for a test on other devices.** A [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) gives the test environment a temporary public HTTPS address. It needs no account, and visitors see no warning page.
+
+- The address changes each time the tunnel starts. It works only while the computer and the tunnel run. Start the tunnel for a test, and stop it after the test.
+- The app must not contain a fixed host name. The QR code uses the address of the current page.
+- The tunnel must not give access to the development tools, for example the database viewer or the manual start of the daily task.
+- Quick Tunnels permit 200 requests at the same time and do not support server-sent events. The app needs neither more requests nor such events.
+
+Rejected: ngrok on the free plan. It shows a warning page to each new visitor and stops after [20,000 requests a month](https://ngrok.com/docs/pricing-limits/free-plan-limits). Five staff devices use that number in about 11 hours. Rejected: Tailscale Funnel. Its address does not change, but the [free plan](https://tailscale.com/pricing) is only for non-commercial use.
+
+### 8.2 Modules
+
+| Module      | Task                                                                                                                 | Depends on            |
+| ----------- | -------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Queue rules | Queue rule, number in front, permitted status changes, report day. Pure functions with no database and no clock.     | Nothing               |
+| Job service | Runs each change of a job: checks the role, version and request number, then saves the job and its history together. | Queue rules, database |
+| Access      | Sign-in, roles, stop sign-in, private addresses.                                                                     | Database              |
+| Reports     | Daily report, search, deletion of old names.                                                                         | Queue rules, database |
+| Pages       | The screens of section 7.                                                                                            | API only              |
+
+The queue rule for "take next" also exists as one SQL statement, because two mechanics can press at the same time. A test compares the SQL statement with the pure function on random queues.
+
+### 8.3 Data
+
+| Table             | Main fields                                                                                                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff`           | id, name, roles, PIN hash, PIN salt, removed time                                                                                                                                            |
+| `session`         | token hash, staff id, start time, end time                                                                                                                                                   |
+| `sign_in_failure` | key (name or internet address), count, time of the first try, end of the lock                                                                                                                |
+| `setup_code`      | code hash, end time, used time                                                                                                                                                               |
+| `job`             | id (gives the queue order), plate, customer name (can be empty after deletion), problem, status, named mechanic, repair mechanic, created time, ready time, closing time, link code, version |
+| `job_event`       | id, job id, staff id, time, type of change, old status, new status, request number (unique)                                                                                                  |
+| `setting`         | TV code                                                                                                                                                                                      |
+
+- All times are stored in UTC. Only the screens and the report use `Asia/Jakarta`.
+- D1 runs the statements of one batch in one transaction. An `UPDATE` that changes no row does not cause a rollback. The job service must thus find a version conflict itself, and must not write a history row for a refused change.
+- Migrations are numbered SQL files. A released migration never changes.
+
+### 8.4 Public interface
+
+These parts can break users when they change: the customer link, the TV address, and the stored data. The API between the pages and the Worker is internal, but an old page can stay open on a phone after an update. The server tells such a page to load again.
+
+### 8.5 Limits of the free plan (checked on 28 December 2026)
+
+| Limit           | Value                                            | Source                                                                         |
+| --------------- | ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Worker requests | 100,000 a day, reset at 00:00 UTC (07:00 WIB)    | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)   |
+| CPU time        | 10 ms for each request and for each Cron Trigger | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)   |
+| Rows            | 5 million read and 100,000 written a day         | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
+| Database size   | 500 MB                                           | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)             |
+| Restore         | To any minute in the last 7 days                 | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)             |
+
+If the shop goes past the daily request limit, the Worker returns an error page until the reset. The route uses "fail closed".
+
+## 9. Quality targets
+
+| Target                 | Value                                                                                                                                                           | How we measure it                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Load of one busy day   | 35,000 Worker requests or fewer: 5 staff devices and 1 TV for 9 hours, and 25 customers for 4 hours each                                                        | A script that simulates the day                                                                    |
+| CPU time               | 5 ms or less for 95% of requests, and never more than 10 ms                                                                                                     | A profile on the development computer for each step. Worker metrics in production before the trial |
+| Speed of updates       | A change shows on another staff screen or the TV in 12 seconds or less                                                                                          | Browser test                                                                                       |
+| First load             | Usable in 3 seconds or less on a cheap Android phone with slow 4G                                                                                               | Lighthouse with a fixed profile                                                                    |
+| Size                   | 60 KB or less of compressed JavaScript for the staff pages, 20 KB or less for the TV and customer pages                                                         | A CI check                                                                                         |
+| Data size              | 20 MB or less after one year (about 7,800 jobs)                                                                                                                 | A test with generated data                                                                         |
+| Browsers for staff     | Chrome 109 and later, on Android 9 and later and on Windows 10. Chrome 138 is the last version for Android 9, and a phone without updates can have an older one | Browser test, and one test on a real Android 9 phone                                               |
+| Browsers for customers | Chrome 109 and later, and Safari 16 and later                                                                                                                   | Browser test                                                                                       |
+
+## 10. Tests
+
+Tests use only these three seams:
+
+1. **Queue rules**, as pure functions. Property tests make random queues and check the four statements of section 5.2.
+2. **The HTTP API of the Worker**, with a local D1 database and a fake clock. Most tests are here: status flow, roles, sign-in, lock, repeated requests, version conflicts, report and deletion of names.
+3. **The browser**, with a small number of tests: add a job and see it on a second device, take next, lost connection, TV and customer link.
+
+Necessary cases that are easy to miss:
+
+- Two "take next" requests at the same time, with one job and with two jobs.
+- The same "add" request two times.
+- A stopped staff member who sends a change from an open page.
+- A repair that is ready at 23:59 and at 00:01 in `Asia/Jakarta`.
+- A job that is ready, goes back to repair, and is ready again on the next day.
+- A customer link 24 hours after the job is closed, one second before and one second after.
+- A name correction, and then a check that no customer name is in the history or in the logs.
+
+## 11. Confirmed points
+
+The shop confirmed these points. No question is open.
+
+| No. | Point                                                  | Answer                                                                 |
+| --- | ------------------------------------------------------ | ---------------------------------------------------------------------- |
+| 1   | A mechanic takes one more job while a job is in repair | Permitted, after the question "Are you sure?"                          |
+| 2   | The customer page after a cancellation                 | The word "Dibatalkan" for 24 hours                                     |
+| 3   | Access to the daily report                             | Only the owner                                                         |
+| 4   | Access to the search of old jobs                       | The owner and the front desk                                           |
+| 5   | Oldest devices of the shop                             | A phone with Android 9, and a laptop with Windows 10 and Google Chrome |
+
+## 12. Delivery steps
+
+Each step ends with something that the shop can try.
+
+| Step                 | Content                                                                                | Finished when                                              |
+| -------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| 1. First screens     | The main screens with sample data. The app saves nothing that the shop enters in them. | The shop can tap through all main screens on a phone.      |
+| 2. The queue         | Add a job, take next, status flow, number in front. Sample staff, no sign-in.          | A change on one phone shows on a second phone.             |
+| 3. Staff             | Sign-in, staff list, stop sign-in, named mechanic, corrections, cancellation.          | Each role can do its work, and only its work.              |
+| 4. TV page           | The page for the waiting room.                                                         | The page works full screen on the laptop.                  |
+| 5. Customer link     | The QR code and the private page.                                                      | A customer phone shows the correct number in front.        |
+| 6. Report and search | Daily report, search by plate, deletion of old names.                                  | The numbers agree with a manual count of the sample day.   |
+| 7. Trial in the shop | Production environment, own web address, TV device, first week with real customers.    | The shop used the app for one week beside the paper queue. |
+
+## 13. Risks
+
+- **Attack on the daily limit.** The pages are on the internet. A person who sends many requests can use the daily limit, and the app then stops until 07:00 WIB. Before the trial, examine which free Cloudflare rules can limit requests before they reach the Worker.
+- **First run on the real host is late.** The test environment does not apply the CPU limit of the free plan. A problem with this limit can show only in delivery step 7. Measure the CPU time in each step, and check the production environment with sample data before the shop uses it.
+- **TV device.** Nobody has tested a TV stick with this page. Test full screen, start after a power cut, and return after a Wi-Fi stop before the trial.
+- **Free service.** The host can change or stop its free plan. The data is in SQLite and can be exported. The queue rules do not depend on the host.
+- **Place of the data.** Cloudflare does not guarantee the region. The data can be outside Indonesia.
+- **Deleted names.** A deleted name stays in the restore copies for up to 7 more days.
+
+## 14. Decisions to record as ADRs
+
+1. One Cloudflare Worker with D1, and a local test environment with a temporary tunnel.
+2. Updates by regular requests (10 and 30 seconds) and not by a permanent connection.
+3. A keyed hash for the PIN, with a lock after wrong tries.
+4. Two fields for the mechanic: named mechanic and repair mechanic.
+5. Semantic versions. The public interface of section 8.4 decides what is a breaking change.

@@ -1,0 +1,39 @@
+{
+  "name": "antrean-bengkel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "scripts/serve.sh",
+    "tunnel": "scripts/tunnel.sh start",
+    "tunnel:stop": "scripts/tunnel.sh stop",
+    "format": "prettier --write .",
+    "check": "scripts/check-all.sh",
+    "check:format": "prettier --check .",
+    "check:types": "scripts/check-types.sh",
+    "check:lint": "eslint --max-warnings 0 .",
+    "test": "vitest run",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.6",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  }
+}
