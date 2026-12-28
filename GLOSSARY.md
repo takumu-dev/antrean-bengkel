@@ -45,6 +45,26 @@ because the customer asked for them. A job can have no named mechanic.
 **Repair mechanic**: The mechanic who does the repair. The job gets this name
 when a mechanic takes it. This is not always the named mechanic.
 
+## Access
+
+**Staff member**: A person who works in the shop and can sign in. Each one has
+one or more roles: owner, front desk, mechanic.
+
+**PIN**: The 6 digits that a staff member types to sign in.
+
+**Sign-in**: The permission of one phone or laptop to work as one staff member.
+It ends after 30 days, or when the person signs out. The code calls it a
+`session`. _Avoid_: login.
+
+**Lock**: The time of 15 minutes in which the server refuses each PIN for one
+name, or each sign-in from one internet address, after too many wrong tries.
+
+**Setup code**: A code that gives an owner a PIN. The operator makes it with a
+command. It works one time and stops after 24 hours.
+
+**Operator**: The person who runs the server of the app. This is not the owner of
+the shop.
+
 ## Addresses
 
 **Customer link**: A private address that shows one job.

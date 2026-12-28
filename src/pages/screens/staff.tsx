@@ -2,7 +2,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isStaffRole, staffRoles, type StaffRole } from "../../shared/staff.ts";
 import { text } from "../text.ts";
-import { Field, Question, focusFirstError, readText } from "./parts.tsx";
+import { Field, NewPinField, Question, findPinError, focusFirstError, readText } from "./parts.tsx";
 import type { StaffMember } from "./staff-member.ts";
 
 interface StaffListProps {
@@ -167,7 +167,7 @@ function NewPin({ onSubmit }: { readonly onSubmit: (pin: string) => void }): JSX
         if (newError === undefined) onSubmit(pin);
       }}
     >
-      <PinField error={error} hint={text.staff.newPinHint} />
+      <NewPinField error={error} hint={text.staff.newPinHint} />
       <button type="submit">{text.save}</button>
     </form>
   );
@@ -230,34 +230,11 @@ export function AddStaff({ usedNames, onAdd }: AddStaffProps): JSX.Element {
           ))}
           {errors.roles !== undefined && <p class="error">{errors.roles}</p>}
         </fieldset>
-        <PinField error={errors.pin} />
+        <NewPinField error={errors.pin} />
         <button type="submit">{text.staff.add}</button>
       </form>
     </>
   );
-}
-
-interface PinFieldProps {
-  readonly error: string | undefined;
-  readonly hint?: string;
-}
-
-/** The owner sees the digits, because the owner tells them to the staff member. */
-function PinField({ error, hint }: PinFieldProps): JSX.Element {
-  return (
-    <Field label={text.staff.pin} error={error} hint={hint}>
-      {(attributes) => (
-        <input {...attributes} name="pin" inputMode="numeric" maxLength={6} autocomplete="off" />
-      )}
-    </Field>
-  );
-}
-
-function findPinError(pin: string): string | undefined {
-  if (!/^\d{6}$/.test(pin)) return text.staff.pinLength;
-  const isOneDigit = new Set(pin).size === 1;
-  const isSequence = "0123456789".includes(pin) || "9876543210".includes(pin);
-  return isOneDigit || isSequence ? text.staff.pinTooEasy : undefined;
 }
 
 function rolesOf(member: StaffMember): string {

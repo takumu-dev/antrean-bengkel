@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { signIn, test } from "./phone.ts";
 
 const waiting = {
   id: 1,
@@ -36,6 +37,10 @@ async function setVisibility(page: Page, state: "hidden" | "visible"): Promise<v
 async function waitForScreen(page: Page): Promise<void> {
   await page.evaluate(() => new Promise(requestAnimationFrame));
 }
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page, "Dewi");
+});
 
 test("a page that is not visible asks for nothing, and asks at once when it is visible again", async ({
   page,

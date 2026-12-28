@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import type { JobState } from "../../shared/job.ts";
+import { isEasyPin, isPin } from "../../shared/pin.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 
@@ -35,6 +36,40 @@ export function Field({ label, error, hint, children }: FieldProps): JSX.Element
       </p>
     </div>
   );
+}
+
+interface NewPinFieldProps {
+  readonly error: string | undefined;
+  readonly hint?: string;
+  readonly isSaving?: boolean;
+}
+
+/** The owner sees the digits, because the owner tells them to the staff member. */
+export function NewPinField({ error, hint, isSaving = false }: NewPinFieldProps): JSX.Element {
+  return (
+    <Field label={text.staff.pin} error={error} hint={hint}>
+      {(attributes) => (
+        <input
+          {...attributes}
+          name="pin"
+          inputMode="numeric"
+          maxLength={6}
+          readOnly={isSaving}
+          autocomplete="off"
+        />
+      )}
+    </Field>
+  );
+}
+
+export function findPinError(pin: string): string | undefined {
+  if (!isPin(pin)) return text.staff.pinLength;
+  return isEasyPin(pin) ? text.staff.pinTooEasy : undefined;
+}
+
+/** On a small screen, a message below a form is possibly below the end of the screen. */
+export function showWholeMessage(message: HTMLElement | null): void {
+  message?.scrollIntoView({ block: "center" });
 }
 
 interface QuestionProps {

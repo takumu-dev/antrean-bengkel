@@ -1,8 +1,9 @@
-import { applyD1Migrations, reset } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { reset } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import addSampleData from "../../sample-data/shop.sql?raw";
 import { readJobs } from "../../src/pages/api.ts";
+import { fetchAs, prepareShop, type StaffId } from "./requests.ts";
 
 // These numbers are in the sample data.
 const owner = 1;
@@ -24,7 +25,7 @@ const savedJob = {
 };
 
 function readList(address: string): Promise<Response> {
-  return exports.default.fetch(`https://queue.test${address}`);
+  return fetchAs(mechanic, address);
 }
 
 async function fetchJobs(): Promise<readonly unknown[]> {
@@ -39,15 +40,11 @@ async function readNewJobs(): Promise<readonly unknown[]> {
   return (await fetchJobs()).slice(sampleJobs);
 }
 
-function sendJob(body: string, staffId: number | string | undefined): Promise<Response> {
-  return exports.default.fetch("https://queue.test/api/jobs", {
-    method: "POST",
-    headers: staffId === undefined ? {} : { "Staff-Id": staffId.toString() },
-    body,
-  });
+function sendJob(body: string, staffId: StaffId): Promise<Response> {
+  return fetchAs(staffId, "/api/jobs", { method: "POST", body });
 }
 
-function addJob(input: object = {}, staffId = frontDesk): Promise<Response> {
+function addJob(input: object = {}, staffId: StaffId = frontDesk): Promise<Response> {
   return sendJob(
     JSON.stringify({ requestNumber: crypto.randomUUID(), ...newJob, ...input }),
     staffId,
@@ -58,10 +55,7 @@ async function count(table: "job" | "job_event"): Promise<unknown> {
   return env.DB.prepare(`SELECT count(*) FROM ${table}`).first("count(*)");
 }
 
-beforeEach(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-  await env.DB.exec(addSampleData);
-});
+beforeEach(prepareShop);
 
 afterEach(async () => {
   await reset();
@@ -317,44 +311,15 @@ test("if the job history cannot be saved, the job is not saved", async () => {
   expect(await count("job")).toBe(sampleJobs);
 });
 
-test.each([owner, frontDesk, mechanicAtFrontDesk])(
-  "the staff member %i can add a job",
-  async (staffId) => {
-    expect((await addJob({}, staffId)).status).toBe(201);
-  },
-);
-
-test.each([mechanic, 99, "", "abc", undefined])(
-  "the staff member %j cannot add a job",
-  async (staffId) => {
-    const body = JSON.stringify({ requestNumber: crypto.randomUUID(), ...newJob });
-
-    expect((await sendJob(body, staffId)).status).toBe(403);
-    expect(await count("job")).toBe(sampleJobs);
-  },
-);
-
-test("the list of sample staff has the names and the roles", async () => {
-  const response = await readList("/api/sample-staff");
-
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({
-    staff: [
-      { id: 1, name: "Wulan", roles: ["owner"] },
-      { id: 2, name: "Dewi", roles: ["front_desk"] },
-      { id: 3, name: "Agus", roles: ["mechanic"] },
-      { id: 4, name: "Joko", roles: ["mechanic"] },
-      { id: 5, name: "Rian", roles: ["mechanic", "front_desk"] },
-    ],
-  });
-});
-
 test.each([
   ["/api/jobs", "DELETE", "GET, POST"],
   ["/api/jobs/take-next", "GET", "POST"],
-  ["/api/sample-staff", "POST", "GET"],
+  ["/api/session", "POST", "GET"],
+  ["/api/sign-in", "GET", "POST"],
+  ["/api/sign-out", "GET", "POST"],
+  ["/api/setup", "GET", "POST"],
 ])("the address %s refuses the method %s", async (address, method, allowed) => {
-  const response = await exports.default.fetch(`https://queue.test${address}`, { method });
+  const response = await fetchAs(mechanic, address, { method });
 
   expect(response.status).toBe(405);
   expect(response.headers.get("Allow")).toBe(allowed);

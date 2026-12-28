@@ -15,4 +15,6 @@ export WRANGLER_HIDE_BANNER=true
 $bin/vite build --logLevel warn
 $bin/wrangler d1 migrations apply DB --local --persist-to "$state"
 $bin/wrangler d1 execute DB --local --persist-to "$state" --file sample-data/shop.sql
-exec $bin/wrangler dev --port "$port" --persist-to "$state" --show-interactive-dev-session=false "$@"
+# This value is public, and the hashes of the sample PINs in sample-data/ need it. Production has its own.
+exec $bin/wrangler dev --port "$port" --persist-to "$state" --show-interactive-dev-session=false \
+  --var PIN_SECRET:sample-secret-for-the-local-server "$@"

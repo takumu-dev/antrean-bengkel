@@ -11,6 +11,7 @@
     "start": "scripts/serve.sh",
     "tunnel": "scripts/tunnel.sh start",
     "tunnel:stop": "scripts/tunnel.sh stop",
+    "setup-code": "node scripts/setup-code.ts",
     "format": "prettier --write .",
     "check": "scripts/check-all.sh",
     "check:format": "prettier --check .",

@@ -6,9 +6,27 @@ import {
   type TakeNextRequest,
 } from "../shared/job.ts";
 import { hasPlateLength, normalizePlate } from "../shared/plate.ts";
-import { canTakeJobs, isFrontDesk } from "../shared/staff.ts";
+import { isEasyPin, isPin } from "../shared/pin.ts";
+import {
+  canTakeJobs,
+  isFrontDesk,
+  longestStaffName,
+  staffIdHeader,
+  type SetupRequest,
+  type SignInRequest,
+  type StaffMember,
+} from "../shared/staff.ts";
+import {
+  findSender,
+  sessionMs,
+  setUpOwner,
+  signIn,
+  signOut,
+  type Phone,
+  type SetupResult,
+  type SignInResult,
+} from "./access.ts";
 import { addJob, changeJob, findJob, listOpenJobs, takeNext } from "./jobs.ts";
-import { findSender, listStaff } from "./staff.ts";
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -23,11 +41,41 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 async function answer(request: Request, env: Env): Promise<Response> {
+  const { pathname, origin } = new URL(request.url);
+  // Another website can send a request with the cookie of the staff member, but not with this origin.
+  if (request.method !== "GET" && request.headers.get("Origin") !== origin) {
+    return failure(403, "wrong_origin");
+  }
+  const phone = readPhone(request);
+  switch (pathname) {
+    case "/api/sign-in":
+      if (request.method === "POST") return answerSignIn(request, env, phone);
+      return methodNotAllowed("POST");
+    case "/api/setup":
+      if (request.method === "POST") return answerSetup(request, env, phone);
+      return methodNotAllowed("POST");
+  }
+
+  // Each address below, also a new one, is only for people who are signed in.
+  const sender = await findSender(env.DB, phone, new Date());
+  const shownStaffId = request.headers.get(staffIdHeader) ?? sender?.id.toString();
+  if (sender === null || shownStaffId !== sender.id.toString()) {
+    return failure(401, "not_signed_in");
+  }
+  return answerStaff(request, env, sender, phone);
+}
+
+async function answerStaff(
+  request: Request,
+  env: Env,
+  sender: StaffMember,
+  phone: Phone,
+): Promise<Response> {
   const { pathname } = new URL(request.url);
   const [, jobId, isChange] = /^\/api\/jobs\/(\d{1,15})(\/changes)?$/.exec(pathname) ?? [];
   if (jobId !== undefined) {
     if (isChange !== undefined) {
-      if (request.method === "POST") return answerStatusChange(request, env, Number(jobId));
+      if (request.method === "POST") return answerStatusChange(request, env, sender, Number(jobId));
       return methodNotAllowed("POST");
     }
     if (request.method === "GET") return answerJob(env, Number(jobId));
@@ -36,23 +84,87 @@ async function answer(request: Request, env: Env): Promise<Response> {
   switch (pathname) {
     case "/api/jobs":
       if (request.method === "GET") return Response.json({ jobs: await listOpenJobs(env.DB) });
-      if (request.method === "POST") return answerNewJob(request, env);
+      if (request.method === "POST") return answerNewJob(request, env, sender);
       return methodNotAllowed("GET, POST");
     case "/api/jobs/take-next":
-      if (request.method === "POST") return answerTakeNext(request, env);
+      if (request.method === "POST") return answerTakeNext(request, env, sender);
       return methodNotAllowed("POST");
-    // The sign-in will replace this list. It lets a tester select who they are.
-    case "/api/sample-staff":
-      if (request.method === "GET") return Response.json({ staff: await listStaff(env.DB) });
+    case "/api/session":
+      if (request.method === "GET") return Response.json(sender);
       return methodNotAllowed("GET");
+    case "/api/sign-out":
+      if (request.method === "POST") return answerSignOut(request, env, phone);
+      return methodNotAllowed("POST");
     default:
       return failure(404, "unknown_address");
   }
 }
 
-async function answerNewJob(request: Request, env: Env): Promise<Response> {
-  const sender = await findSender(env.DB, request);
-  if (sender === null || !isFrontDesk(sender)) return failure(403, "not_permitted");
+async function answerSignIn(request: Request, env: Env, phone: Phone): Promise<Response> {
+  const input = await readSignInRequest(request);
+  if (input === undefined) return failure(400, "wrong_data");
+  return answerSignInResult(request, await signIn(env, input, phone, new Date()));
+}
+
+async function answerSetup(request: Request, env: Env, phone: Phone): Promise<Response> {
+  const input = await readSetupRequest(request);
+  if (input === undefined) return failure(400, "wrong_data");
+  return answerSignInResult(request, await setUpOwner(env, input, phone, new Date()));
+}
+
+function answerSignInResult(request: Request, result: SignInResult | SetupResult): Response {
+  switch (result.outcome) {
+    case "signed_in": {
+      const response = Response.json(result.person);
+      response.headers.set("Set-Cookie", makeCookie(request, result.token, sessionMs / 1000));
+      return response;
+    }
+    case "wrong_name_or_pin":
+      return failure(401, result.outcome);
+    case "locked":
+      return Response.json({ error: result.outcome, lockEnd: result.lockEnd }, { status: 429 });
+    case "wrong_code":
+      return failure(403, result.outcome);
+    case "name_taken":
+      return failure(409, result.outcome);
+  }
+}
+
+async function answerSignOut(request: Request, env: Env, phone: Phone): Promise<Response> {
+  await signOut(env.DB, phone);
+  const response = Response.json({});
+  response.headers.set("Set-Cookie", makeCookie(request, "", 0));
+  return response;
+}
+
+/** A browser accepts the prefix `__Host-` only from this host and only with HTTPS. */
+function cookieName(request: Request): string {
+  return isSecure(request) ? "__Host-session" : "session";
+}
+
+function makeCookie(request: Request, token: string, maxAgeSeconds: number): string {
+  const cookie = `${cookieName(request)}=${token}; Path=/; Max-Age=${maxAgeSeconds.toString()}`;
+  // The local server has no HTTPS.
+  return `${cookie}; HttpOnly; SameSite=Strict${isSecure(request) ? "; Secure" : ""}`;
+}
+
+function isSecure(request: Request): boolean {
+  return new URL(request.url).protocol === "https:";
+}
+
+function readPhone(request: Request): Phone {
+  const start = `${cookieName(request)}=`;
+  const cookies = request.headers.get("Cookie")?.split(/; */) ?? [];
+  const token = cookies.find((cookie) => cookie.startsWith(start))?.slice(start.length);
+  return {
+    token: token === "" ? undefined : token,
+    // Cloudflare sets this header, and a visitor cannot change it.
+    internetAddress: request.headers.get("CF-Connecting-IP") ?? "unknown",
+  };
+}
+
+async function answerNewJob(request: Request, env: Env, sender: StaffMember): Promise<Response> {
+  if (!isFrontDesk(sender)) return failure(403, "not_permitted");
   const input = await readNewJob(request);
   if (input === undefined) return failure(400, "wrong_data");
 
@@ -62,9 +174,8 @@ async function answerNewJob(request: Request, env: Env): Promise<Response> {
     : Response.json({ error: outcome, job }, { status: 409 });
 }
 
-async function answerTakeNext(request: Request, env: Env): Promise<Response> {
-  const sender = await findSender(env.DB, request);
-  if (sender === null || !canTakeJobs(sender)) return failure(403, "not_permitted");
+async function answerTakeNext(request: Request, env: Env, sender: StaffMember): Promise<Response> {
+  if (!canTakeJobs(sender)) return failure(403, "not_permitted");
   const input = await readTakeNextRequest(request);
   if (input === undefined) return failure(400, "wrong_data");
 
@@ -79,9 +190,12 @@ async function answerJob(env: Env, jobId: number): Promise<Response> {
   return job === null ? failure(404, "unknown_job") : Response.json(job);
 }
 
-async function answerStatusChange(request: Request, env: Env, jobId: number): Promise<Response> {
-  const sender = await findSender(env.DB, request);
-  if (sender === null) return failure(403, "not_permitted");
+async function answerStatusChange(
+  request: Request,
+  env: Env,
+  sender: StaffMember,
+  jobId: number,
+): Promise<Response> {
   const input = await readStatusChangeRequest(request);
   if (input === undefined) return failure(400, "wrong_data");
 
@@ -109,6 +223,25 @@ async function readBody(request: Request): Promise<object | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** Returns `undefined` if a value is missing or wrong. */
+async function readSignInRequest(request: Request): Promise<SignInRequest | undefined> {
+  const body = await readBody(request);
+  return body && readNameAndPin(body);
+}
+
+/** Returns `undefined` if a value is missing or wrong. */
+async function readSetupRequest(request: Request): Promise<SetupRequest | undefined> {
+  const body = await readBody(request);
+  const input = body && readNameAndPin(body);
+  if (body === undefined || input === undefined || isEasyPin(input.pin)) return undefined;
+  return { ...input, code: readText(body, "code") };
+}
+
+function readNameAndPin(body: object): SignInRequest | undefined {
+  const [name, pin] = [readText(body, "name"), readText(body, "pin")];
+  return hasLength(name, longestStaffName) && isPin(pin) ? { name, pin } : undefined;
 }
 
 /** Returns `undefined` if a value is missing or wrong. */

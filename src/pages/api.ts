@@ -10,10 +10,30 @@ import {
   type StatusChangeRequest,
   type TakeNextRequest,
 } from "../shared/job.ts";
-import { isStaffRole, staffIdHeader, type StaffMember, type StaffName } from "../shared/staff.ts";
+import {
+  isStaffRole,
+  staffIdHeader,
+  type SetupRequest,
+  type SignInRequest,
+  type StaffMember,
+  type StaffName,
+} from "../shared/staff.ts";
 
 /** On a weak connection a request can stay open for minutes. Then it counts as failed. */
 const longestWaitMs = 15_000;
+
+const signInEvents = new EventTarget();
+
+/**
+ * Calls `listener` when the server refuses a request because the person of this page is not signed in
+ * any more. Returns a function that stops this.
+ */
+export function onRefusedSignIn(listener: () => void): () => void {
+  signInEvents.addEventListener("refused", listener);
+  return () => {
+    signInEvents.removeEventListener("refused", listener);
+  };
+}
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
 export async function fetchJobs(): Promise<readonly QueueJob[] | undefined> {
@@ -27,9 +47,47 @@ export async function fetchJob(jobId: number): Promise<JobWithHistory | "unknown
 }
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
-export async function fetchSampleStaff(): Promise<readonly StaffMember[] | undefined> {
-  const staff = readProperty((await send("/api/sample-staff"))?.body, "staff");
-  return Array.isArray(staff) && staff.every(isStaffMember) ? staff : undefined;
+export async function fetchSession(): Promise<StaffMember | "signed_out" | undefined> {
+  // This is the check after a refused request, so it must not cause a new one.
+  const answer = await request("/api/session");
+  if (isRefusedSignIn(answer)) return "signed_out";
+  return isStaffMember(answer?.body) ? answer.body : undefined;
+}
+
+export type SignInResult =
+  | { readonly outcome: "signed_in"; readonly person: StaffMember }
+  | { readonly outcome: "wrong_name_or_pin" | "wrong_code" | "name_taken" | "no_answer" }
+  | { readonly outcome: "locked"; readonly lockEnd: Date };
+
+export function signIn(input: SignInRequest): Promise<SignInResult> {
+  return sendSignIn("/api/sign-in", input);
+}
+
+/** Adds an owner, or gives a new PIN to an owner. The owner is then signed in. */
+export function setUpOwner(input: SetupRequest): Promise<SignInResult> {
+  return sendSignIn("/api/setup", input);
+}
+
+async function sendSignIn(address: string, input: SignInRequest): Promise<SignInResult> {
+  const answer = await request(address, post(input));
+  if (answer?.status === 200 && isStaffMember(answer.body)) {
+    return { outcome: "signed_in", person: answer.body };
+  }
+  const error = readProperty(answer?.body, "error");
+  const lockEnd = readProperty(answer?.body, "lockEnd");
+  if (error === "locked" && typeof lockEnd === "string") {
+    return { outcome: "locked", lockEnd: new Date(lockEnd) };
+  }
+  if (error === "wrong_name_or_pin" || error === "wrong_code" || error === "name_taken") {
+    return { outcome: error };
+  }
+  return { outcome: "no_answer" };
+}
+
+/** Returns `false` if the phone is possibly still signed in. */
+export async function signOut(): Promise<boolean> {
+  const answer = await request("/api/sign-out", post({}));
+  return answer?.status === 200 || isRefusedSignIn(answer);
 }
 
 export type SaveResult =
@@ -113,14 +171,28 @@ function sendChange(
   input: NewJob | TakeNextRequest | StatusChangeRequest,
   staffId: number,
 ): Promise<Answer | undefined> {
-  return send(address, {
+  return send(address, post(input, { [staffIdHeader]: staffId.toString() }));
+}
+
+function post(input: object, headers?: Record<string, string>): RequestInit {
+  return {
     method: "POST",
-    headers: { "Content-Type": "application/json", [staffIdHeader]: staffId.toString() },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(input),
-  });
+  };
+}
+
+function isRefusedSignIn(answer: Answer | undefined): boolean {
+  return answer?.status === 401 && readProperty(answer.body, "error") === "not_signed_in";
 }
 
 async function send(address: string, init?: RequestInit): Promise<Answer | undefined> {
+  const answer = await request(address, init);
+  if (isRefusedSignIn(answer)) signInEvents.dispatchEvent(new Event("refused"));
+  return answer;
+}
+
+async function request(address: string, init?: RequestInit): Promise<Answer | undefined> {
   try {
     const response = await fetch(address, { ...init, signal: AbortSignal.timeout(longestWaitMs) });
     return { status: response.status, body: await response.json() };

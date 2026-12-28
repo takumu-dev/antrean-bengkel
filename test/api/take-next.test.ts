@@ -1,33 +1,28 @@
-import { applyD1Migrations, reset } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { reset } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import addSampleData from "../../sample-data/shop.sql?raw";
 import { readJobs } from "../../src/pages/api.ts";
 import { jobsToTake, type Place } from "../../src/shared/queue-rules.ts";
 import { pick, randomFrom, randomQueue } from "../rules/random-queue.ts";
+import { fetchAs, prepareShop, type StaffId } from "./requests.ts";
 
 // These numbers are in the sample data. All its jobs wait, and they have the named mechanics of the
 // example in section 5.2 of the specification.
 const owner = 1;
-const frontDesk = 2;
 const agus = 3;
 const joko = 4;
 const rian = 5;
 const sampleJobs = 6;
 
-function send(body: string, staffId: number | string | undefined): Promise<Response> {
-  return exports.default.fetch("https://queue.test/api/jobs/take-next", {
-    method: "POST",
-    headers: staffId === undefined ? {} : { "Staff-Id": staffId.toString() },
-    body,
-  });
+function send(body: string, staffId: StaffId): Promise<Response> {
+  return fetchAs(staffId, "/api/jobs/take-next", { method: "POST", body });
 }
 
-function takeNext(staffId: number, input: object = {}): Promise<Response> {
+function takeNext(staffId: StaffId, input: object = {}): Promise<Response> {
   return send(JSON.stringify({ requestNumber: crypto.randomUUID(), ...input }), staffId);
 }
 
-async function takeAll(...staffIds: readonly number[]): Promise<void> {
+async function takeAll(...staffIds: readonly StaffId[]): Promise<void> {
   for (const staffId of staffIds) {
     const response = await takeNext(staffId, { acceptsOneMore: true });
     expect(response.status).toBe(200);
@@ -35,7 +30,7 @@ async function takeAll(...staffIds: readonly number[]): Promise<void> {
 }
 
 async function fetchJobs(): Promise<readonly unknown[]> {
-  const response = await exports.default.fetch("https://queue.test/api/jobs");
+  const response = await fetchAs(owner, "/api/jobs");
   const jobs = readJobs(await response.json());
   if (jobs === undefined) throw new Error("The server sent no list of jobs");
   return jobs;
@@ -49,10 +44,7 @@ async function setStatus(jobId: number, status: string): Promise<void> {
   await env.DB.prepare("UPDATE job SET status = ? WHERE id = ?").bind(status, jobId).run();
 }
 
-beforeEach(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-  await env.DB.exec(addSampleData);
-});
+beforeEach(prepareShop);
 
 afterEach(async () => {
   await reset();
@@ -247,16 +239,6 @@ test("the job history says who took the job and when", async () => {
   const time = results[1]?.["time"];
   expect(typeof time === "string" && time >= before).toBe(true);
 });
-
-test.each([owner, frontDesk, 99, "", undefined])(
-  "the staff member %j cannot take a job",
-  async (staffId) => {
-    const body = JSON.stringify({ requestNumber: crypto.randomUUID() });
-
-    expect((await send(body, staffId)).status).toBe(403);
-    expect(await countTaken()).toBe(0);
-  },
-);
 
 test.each(["", "null", "{}", '{"requestNumber":"1"}'])(
   "a request with the text %j is refused",

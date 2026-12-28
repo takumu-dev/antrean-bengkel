@@ -10,20 +10,14 @@ const messageMs = 10_000;
 
 /** The server possibly did this request, but the phone got no answer. */
 interface FailedTry {
-  readonly staffId: number;
   readonly job: StaffJob;
   readonly request: StatusChangeRequest;
 }
 
-function isTryOf(failedTry: FailedTry, person: StaffName, job: StaffJob): boolean {
-  return failedTry.staffId === person.id && failedTry.job.id === job.id;
-}
-
 export interface ChangeOfStatus {
   /** What the person must know about the last change. */
-  readonly messageFor: (person: StaffName) => string | undefined;
+  readonly message: string | undefined;
   readonly changeStatus: (
-    person: StaffName,
     job: StaffJob,
     change: StatusChange,
     acceptsOneMore: boolean,
@@ -34,31 +28,30 @@ export interface ChangeOfStatus {
  * Use this in a part of the page that always stays, so that the failed try is not lost with its
  * screen.
  */
-export function useChangeStatus(queue: LiveQueue): ChangeOfStatus {
-  /** The last failed try of each job and person. The newest one is first. */
+export function useChangeStatus(person: StaffName, queue: LiveQueue): ChangeOfStatus {
+  /** The last failed try of each job. The newest one is first. */
   const [failedTries, setFailedTries] = useState<readonly FailedTry[]>([]);
-  /** The person who must know that the job is already collected. */
-  const [lateStaffId, setLateStaffId] = useState<number>();
+  /** The person must know that the job is already collected. */
+  const [isTooLate, setIsTooLate] = useState(false);
 
   useEffect(() => {
-    if (lateStaffId === undefined) return undefined;
+    if (!isTooLate) return undefined;
     const timer = window.setTimeout(() => {
-      setLateStaffId(undefined);
+      setIsTooLate(false);
     }, messageMs);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [lateStaffId]);
+  }, [isTooLate]);
 
   async function change(
-    person: StaffName,
     job: StaffJob,
     newChange: StatusChange,
     acceptsOneMore: boolean,
   ): Promise<ChangeStatusResult> {
     const sameTry = failedTries.find(
       (failedTry) =>
-        isTryOf(failedTry, person, job) &&
+        failedTry.job.id === job.id &&
         failedTry.request.version === job.version &&
         failedTry.request.change === newChange,
     );
@@ -69,17 +62,17 @@ export function useChangeStatus(queue: LiveQueue): ChangeOfStatus {
       version: job.version,
       acceptsOneMore,
     };
-    setLateStaffId(undefined);
+    setIsTooLate(false);
     const result = await changeStatus(job.id, request, person.id);
     setFailedTries((old) => [
-      ...(result.outcome === "not_saved" ? [{ staffId: person.id, job, request }] : []),
-      ...old.filter((failedTry) => !isTryOf(failedTry, person, job)),
+      ...(result.outcome === "not_saved" ? [{ job, request }] : []),
+      ...old.filter((failedTry) => failedTry.job.id !== job.id),
     ]);
     if (result.outcome === "changed" || result.outcome === "job_changed") {
       queue.showSavedJob(result.job);
     }
     if (result.outcome === "job_changed" && result.job.status === "collected") {
-      setLateStaffId(person.id);
+      setIsTooLate(true);
     }
     return result;
   }
@@ -92,13 +85,9 @@ export function useChangeStatus(queue: LiveQueue): ChangeOfStatus {
     return listed !== undefined && listed.version <= job.version;
   }
 
-  function messageFor(person: StaffName): string | undefined {
-    if (lateStaffId === person.id) return text.job.alreadyCollected;
-    const failedTry = failedTries.find(
-      (other) => other.staffId === person.id && isStillFailed(other),
-    );
-    return failedTry && text.job.notSaved(formatPlate(failedTry.job.plate));
-  }
-
-  return { messageFor, changeStatus: change };
+  const failedTry = failedTries.find(isStillFailed);
+  const message = isTooLate
+    ? text.job.alreadyCollected
+    : failedTry && text.job.notSaved(formatPlate(failedTry.job.plate));
+  return { message, changeStatus: change };
 }

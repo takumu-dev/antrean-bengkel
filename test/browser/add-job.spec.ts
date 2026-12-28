@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import { expect, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { findProblems } from "./find-problems.ts";
+import { signIn, test } from "./phone.ts";
 import { tap } from "./tap.ts";
 
 const waitingGroup = /^Menunggu \(\d+\)$/;
@@ -17,8 +18,8 @@ function formButton(page: Page) {
 }
 
 async function openForm(page: Page): Promise<void> {
+  await signIn(page, "Dewi");
   await page.goto("/");
-  await page.getByLabel("Coba sebagai").selectOption("Dewi · Meja depan");
   await page.getByRole("link", { name: "Tambah motor" }).click();
 }
 
@@ -38,6 +39,7 @@ test("a new job shows at the end of the queue on a second phone in 12 seconds", 
 }) => {
   const first = await (await browser.newContext()).newPage();
   const second = await (await browser.newContext()).newPage();
+  await signIn(second, "Agus");
   await second.goto("/");
   await expect(waitingCards(second).first()).toBeVisible();
   await openForm(first);
@@ -78,7 +80,7 @@ test("the widest plate fits in the form on a small phone", async ({ page }) => {
 
 test("a plate with an open job gives a question, and the front desk can continue", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
   await openForm(page);
   await fillForm(page, "F 1234 AA");
@@ -95,7 +97,7 @@ test("a plate with an open job gives a question, and the front desk can continue
   await question.getByRole("button", { name: "Batal" }).click();
   await expect(question).toBeHidden();
   await expect(page.getByLabel("Keluhan")).toHaveValue("Ganti oli");
-  expect(await countJobs(request, "F1234AA")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F1234AA")).toBe(1);
 
   await formButton(page).click();
   await question.getByRole("button", { name: "Ya, tambahkan" }).click();
@@ -104,7 +106,7 @@ test("a plate with an open job gives a question, and the front desk can continue
 
 test("the second of two fast taps does not answer the question or open the form again", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
   await openForm(page);
   await fillForm(page, "F 9292 AA");
@@ -132,7 +134,7 @@ test("the second of two fast taps does not answer the question or open the form 
   await tap(yes);
   await page.clock.runFor(200);
   await expect(yes).toBeVisible();
-  expect(await countJobs(request, "F9292AA")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F9292AA")).toBe(1);
   await tap(yes);
   await expect(card(page, "F 9292 AA")).toHaveCount(2);
 });
@@ -169,7 +171,7 @@ async function loseNextAnswer(page: Page): Promise<void> {
   );
 }
 
-test("a second try after a lost answer makes no second job", async ({ page, request }) => {
+test("a second try after a lost answer makes no second job", async ({ page, phoneOfDewi }) => {
   await openForm(page);
   await page.clock.install();
   await fillForm(page, "F 2222 AA");
@@ -180,7 +182,7 @@ test("a second try after a lost answer makes no second job", async ({ page, requ
   await formButton(page).click();
 
   await expect(card(page, "F 2222 AA")).toHaveCount(1);
-  expect(await countJobs(request, "F2222AA")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F2222AA")).toBe(1);
 });
 
 test("a changed text after a lost answer is a new job, so the app asks first", async ({ page }) => {
@@ -200,7 +202,7 @@ test("a changed text after a lost answer is a new job, so the app asks first", a
 
 test("a changed name after a lost answer gives a message that the first text is saved", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
   await openForm(page);
   await page.clock.install();
@@ -215,12 +217,12 @@ test("a changed name after a lost answer gives a message that the first text is 
   await expect(page.getByRole("dialog")).toContainText(firstTextIsSaved);
   await page.getByRole("button", { name: "Batal" }).click();
   await expect(page.getByLabel("Nama pelanggan")).toHaveValue("Bu Wati");
-  expect(await countJobs(request, "F3333EE")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F3333EE")).toBe(1);
 });
 
 test("a changed plate after a lost answer makes no second job, because the app asks first", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
   await openForm(page);
   await page.clock.install();
@@ -234,13 +236,13 @@ test("a changed plate after a lost answer makes no second job, because the app a
 
   await expect(page.getByRole("dialog")).toContainText("F 3333 CC sudah ada di antrean");
   await expect(page.getByRole("dialog")).toContainText(firstTextIsSaved);
-  expect(await countJobs(request, "F3333CC")).toBe(1);
-  expect(await countJobs(request, "F3333CD")).toBe(0);
+  expect(await countJobs(phoneOfDewi, "F3333CC")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F3333CD")).toBe(0);
 });
 
 test("after a lost answer and a reload, the app asks before it adds the plate again", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
   await openForm(page);
   await page.clock.install();
@@ -255,12 +257,12 @@ test("after a lost answer and a reload, the app asks before it adds the plate ag
   await formButton(page).click();
 
   await expect(page.getByRole("dialog")).toContainText("F 3333 DD sudah ada di antrean");
-  expect(await countJobs(request, "F3333DD")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F3333DD")).toBe(1);
 });
 
 test("the first text again after a lost answer and a changed text makes no second job", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
   await openForm(page);
   await page.clock.install();
@@ -276,7 +278,7 @@ test("the first text again after a lost answer and a changed text makes no secon
   await formButton(page).click();
 
   await expect(card(page, "F 3333 BB")).toHaveCount(1);
-  expect(await countJobs(request, "F3333BB")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F3333BB")).toBe(1);
 });
 
 /** Holds the request with a new job, until the test continues or aborts it. */
@@ -312,6 +314,28 @@ test("a person who goes back during a save sees that the job is not saved", asyn
   await expect(waitingCards(page).first()).toBeVisible();
 });
 
+test("the text stays in the form when the save fails at the moment that the person goes back", async ({
+  page,
+}) => {
+  await openForm(page);
+  await fillForm(page, "F 5555 DD");
+  await page.evaluate(() => {
+    window.fetch = () =>
+      new Promise((_, reject) => {
+        window.addEventListener("hashchange", () => {
+          reject(new Error("No connection"));
+        });
+      });
+  });
+  await formButton(page).click();
+  await expect(savingButton(page)).toBeVisible();
+
+  await page.goBack();
+
+  await expect(page.getByText("belum tersimpan")).toBeVisible();
+  await expect(page.getByLabel("Nomor plat")).toHaveValue("F 5555 DD");
+});
+
 test("a person who goes back during a save sees the queue after the job is saved", async ({
   page,
 }) => {
@@ -327,7 +351,9 @@ test("a person who goes back during a save sees the queue after the job is saved
   await expect(card(page, "F 5555 CC")).toBeVisible();
 });
 
-test("the text and the person cannot change while the app saves", async ({ page }) => {
+test("the text cannot change, and the person cannot sign out, while the app saves", async ({
+  page,
+}) => {
   await openForm(page);
   await fillForm(page, "F 5555 DD");
   await saveSlowly(page);
@@ -336,7 +362,7 @@ test("the text and the person cannot change while the app saves", async ({ page 
   for (const label of ["Nomor plat", "Nama pelanggan", "Keluhan"]) {
     await expect(page.getByLabel(label)).not.toBeEditable();
   }
-  await expect(page.getByLabel("Coba sebagai")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Keluar" })).toBeDisabled();
 });
 
 test("the message about the saved job goes away after 10 seconds", async ({ page }) => {
@@ -352,59 +378,23 @@ test("the message about the saved job goes away after 10 seconds", async ({ page
   await expect(card(page, "F 5555 EE")).toBeVisible();
 });
 
-test("the app asks for the staff again after a failure", async ({ page }) => {
-  await page.route("/api/sample-staff", (route) => route.abort(), { times: 1 });
-  await page.clock.install();
-  await page.goto("/");
-  await expect(waitingCards(page).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Tambah motor" })).toBeHidden();
-
-  await page.clock.runFor(10_000);
-
-  await expect(page.getByRole("link", { name: "Tambah motor" })).toBeVisible();
-});
-
-test("a late failure of the staff list does not close the form", async ({ page }) => {
-  const requests: Route[] = [];
-  await page.route("/api/sample-staff", (route) => {
-    requests.push(route);
-  });
-  await page.clock.install();
-  await page.goto("/");
-  await expect.poll(() => requests.length).toBe(1);
-  await page.clock.runFor(10_000);
-  await expect.poll(() => requests.length).toBe(2);
-  const [first, second] = requests;
-  await first?.continue();
-  await page.getByRole("link", { name: "Tambah motor" }).click();
-  await fillForm(page, "F 5555 FF");
-
-  const failure = page.waitForEvent("requestfailed");
-  await second?.abort();
-  await failure;
-  await page.evaluate(() => new Promise(requestAnimationFrame));
-
-  await expect(page.getByLabel("Keluhan")).toHaveValue("Ganti oli");
-});
-
-test("two fast taps on the button make one job", async ({ page, request }) => {
+test("two fast taps on the button make one job", async ({ page, phoneOfDewi }) => {
   await openForm(page);
   await fillForm(page, "F 4444 AA");
   await formButton(page).dblclick();
 
   await expect(card(page, "F 4444 AA")).toHaveCount(1);
-  expect(await countJobs(request, "F4444AA")).toBe(1);
+  expect(await countJobs(phoneOfDewi, "F4444AA")).toBe(1);
 });
 
-test("a mechanic cannot add a job, and the phone remembers who uses it", async ({ page }) => {
+test("a mechanic cannot add a job", async ({ page }) => {
+  await signIn(page, "Agus");
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Tambah motor" })).toBeVisible();
-  await page.getByLabel("Coba sebagai").selectOption("Agus · Mekanik");
+  await expect(waitingCards(page).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Tambah motor" })).toBeHidden();
 
   await page.goto("/#/add");
   await page.reload();
-  await expect(page.getByLabel("Coba sebagai")).toContainText("Agus");
   await expect(waitingCards(page).first()).toBeVisible();
   await expect(page.getByLabel("Nomor plat")).toBeHidden();
 });

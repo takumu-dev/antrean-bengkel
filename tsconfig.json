@@ -3,6 +3,6 @@
   // the Worker, the pages and the tests run in different environments.
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["*.ts"],
+  "include": ["*.ts", "scripts/*.ts"],
   "exclude": ["worker-configuration.d.ts"]
 }

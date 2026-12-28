@@ -6,7 +6,7 @@ import { startRegularUpdates } from "./regular-updates.ts";
 export const updateIntervalMs = 10_000;
 
 /** One failed update is common on a phone, and the next one is soon. */
-const failuresOfLostConnection = 2;
+export const failuresOfLostConnection = 2;
 
 interface QueueData {
   /** The open jobs, and the closed jobs that the page knows from other answers of the server. */

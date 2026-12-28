@@ -1,9 +1,10 @@
-import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import { expect, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import type { QueueJob, TakeNextRequest } from "../../src/shared/job.ts";
 import { formatPlate } from "../../src/shared/plate.ts";
 import { jobsToTake, numberInFront } from "../../src/shared/queue-rules.ts";
 import { readJobs } from "../../src/pages/api.ts";
 import { findProblems } from "./find-problems.ts";
+import { samplePin, signIn, test, type Name } from "./phone.ts";
 import { tap } from "./tap.ts";
 
 const agus = { id: 3, name: "Agus" };
@@ -36,9 +37,9 @@ function myJob(page: Page, plate: string) {
   return page.getByRole("article", { name: plate });
 }
 
-async function openMyWork(page: Page, person = "Agus · Mekanik"): Promise<void> {
+async function openMyWork(page: Page, person: Name = "Agus"): Promise<void> {
+  await signIn(page, person);
   await page.goto("/");
-  await page.getByLabel("Coba sebagai").selectOption(person);
   await page.getByRole("link", { name: "Pekerjaan saya" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Pekerjaan saya" })).toBeVisible();
 }
@@ -77,14 +78,15 @@ async function useServer(
 
 test("a job that a mechanic takes shows on a second phone in 12 seconds", async ({
   browser,
-  request,
+  phoneOfDewi,
 }) => {
-  const jobs = await fetchJobs(request);
+  const jobs = await fetchJobs(phoneOfDewi);
   const next = jobsToTake(agus.id, jobs)[0];
   if (next === undefined) throw new Error("No job waits");
   const later = jobs.filter(({ id, status }) => status === "waiting" && id !== next.id);
   const first = await (await browser.newContext()).newPage();
   const second = await (await browser.newContext()).newPage();
+  await signIn(second, "Dewi");
   await second.goto("/");
   await expect(second.getByRole("region", { name: /^Menunggu \(/ })).toBeVisible();
   await openMyWork(first);
@@ -110,13 +112,13 @@ test("a job that a mechanic takes shows on a second phone in 12 seconds", async 
 
 test("two fast taps take one job, and the second tap does not answer the question", async ({
   page,
-  request,
+  phoneOfDewi,
 }) => {
   async function countJobs(): Promise<number> {
-    const jobs = await fetchJobs(request);
+    const jobs = await fetchJobs(phoneOfDewi);
     return jobs.filter(({ repairMechanic }) => repairMechanic?.id === rian.id).length;
   }
-  await openMyWork(page, "Rian · Mekanik, Meja depan");
+  await openMyWork(page, "Rian");
   let requests = 0;
   page.on("request", (sent) => {
     if (sent.url().endsWith("/api/jobs/take-next")) requests += 1;
@@ -335,7 +337,7 @@ test("after a lost answer, a mechanic who leaves the screen and comes back sends
   expect(requests[1]).toEqual(requests[0]);
 });
 
-test("a failure shows only to the mechanic who pressed the button", async ({ page }) => {
+test("the next person on the same phone gets no message about the failure", async ({ page }) => {
   const requests: TakeNextRequest[] = [];
   await useServer(page, { jobs: [waiting(1, "B1234XYZ")] }, async (route, request) => {
     requests.push(request);
@@ -345,7 +347,11 @@ test("a failure shows only to the mechanic who pressed the button", async ({ pag
   await takeButton(page).click();
   await expect(page.getByRole("alert")).toBeVisible();
 
-  await page.getByLabel("Coba sebagai").selectOption("Joko · Mekanik");
+  await page.getByRole("button", { name: "Keluar" }).click();
+  await page.getByLabel("Nama").fill("Joko");
+  await page.getByLabel("PIN").fill(samplePin);
+  await page.getByRole("button", { name: "Masuk" }).click();
+  await expect(takeButton(page)).toBeVisible();
   await expect(page.getByRole("alert")).toBeHidden();
   await takeButton(page).click();
 
@@ -437,7 +443,7 @@ test("a mechanic who goes to a different screen during a save sees the failure",
   await openMyWork(page);
   await takeButton(page).click();
   await expect(page.getByRole("button", { name: "Menyimpan…" })).toBeDisabled();
-  await expect(page.getByLabel("Coba sebagai")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Keluar" })).toBeDisabled();
   await page.getByRole("link", { name: "Antrean" }).click();
   await expect(page.getByRole("button", { name: "Menyimpan…" })).toBeVisible();
 
@@ -458,6 +464,7 @@ test("the queue shows the mechanics, and the number in front uses the named mech
     waiting(4, "L6124OPA", agus),
   ];
   await page.route("/api/jobs", (route) => route.fulfill({ json: { jobs } }));
+  await signIn(page, "Dewi");
   await page.goto("/");
 
   await expect(page.getByRole("region").getByRole("link")).toContainText([
@@ -469,12 +476,13 @@ test("the queue shows the mechanics, and the number in front uses the named mech
 });
 
 test("only a mechanic has the screen with the button", async ({ page }) => {
+  await signIn(page, "Wulan");
   await page.goto("/#/my-work");
-  await expect(page.getByLabel("Coba sebagai")).toContainText("Wulan");
   await expect(page.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Pekerjaan saya" })).toBeHidden();
 
-  await page.getByLabel("Coba sebagai").selectOption("Joko · Mekanik");
+  await signIn(page, "Joko");
+  await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Pekerjaan saya" })).toBeVisible();
 });
 

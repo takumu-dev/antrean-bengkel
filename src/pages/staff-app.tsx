@@ -1,10 +1,10 @@
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { QueueJob } from "../shared/job.ts";
 import { formatPlate } from "../shared/plate.ts";
 import { canTakeJobs, isFrontDesk, type StaffMember } from "../shared/staff.ts";
 import { permittedChanges } from "../shared/status-rules.ts";
-import { saveNewJob } from "./api.ts";
+import { saveNewJob, setUpOwner, signIn, signOut, type SignInResult } from "./api.ts";
 import { ignoreTaps } from "./ignore-taps.ts";
 import { JobDetail } from "./screens/job-detail.tsx";
 import { AddJob } from "./screens/job-form.tsx";
@@ -12,22 +12,27 @@ import { MyWork } from "./screens/my-work.tsx";
 import { Navigation } from "./screens/navigation.tsx";
 import { BackButton } from "./screens/parts.tsx";
 import { Queue } from "./screens/queue.tsx";
-import { formatTime } from "./screens/shop-time.ts";
+import { Setup } from "./screens/setup.tsx";
+import { formatEndOfWait, formatTime } from "./screens/shop-time.ts";
+import { SignIn } from "./screens/sign-in.tsx";
 import { text } from "./text.ts";
 import { useChangeStatus, type ChangeOfStatus } from "./use-change-status.ts";
 import { useClosedJobs } from "./use-closed-jobs.ts";
 import { useHash } from "./use-hash.ts";
 import { useJob } from "./use-job.ts";
 import { useQueue, type LiveQueue } from "./use-queue.ts";
-import { useSampleStaff } from "./use-sample-staff.ts";
+import { useSession } from "./use-session.ts";
 import { useTakeNext, type TakeNext } from "./use-take-next.ts";
 
 const queueAddress = "#/";
 const addAddress = "#/add";
 const myWorkAddress = "#/my-work";
 const jobAddressStart = "#/job/";
+/** The operator gives this address, together with a setup code. No page has a link to it. */
+const setupAddress = "#/setup";
 const mechanicScreens = { "my-work": myWorkAddress, queue: queueAddress } as const;
 const savedMessageMs = 10_000;
+const lastNameKey = "lastName";
 
 function jobAddress(jobId: number): string {
   return jobAddressStart + jobId.toString();
@@ -40,25 +45,108 @@ function readJobId(address: string): number | undefined {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
-/** The app of the staff. It saves its changes on the server. */
+/** The app of the staff. It shows data only to a person who is signed in. */
 export function StaffApp(): JSX.Element {
   const hash = useHash();
+  const { person, isConnectionLost, setPerson } = useSession();
+
+  /** Returns the message for the person, or goes to the first screen of the person. */
+  function finish(result: SignInResult, noAnswer: string): string | undefined {
+    switch (result.outcome) {
+      case "signed_in":
+        localStorage.setItem(lastNameKey, result.person.name);
+        window.location.replace(canTakeJobs(result.person) ? myWorkAddress : queueAddress);
+        setPerson(result.person);
+        return undefined;
+      case "wrong_name_or_pin":
+        return text.signIn.wrongNameOrPin;
+      case "locked":
+        return text.signIn.locked(formatEndOfWait(result.lockEnd));
+      case "wrong_code":
+        return text.setup.wrongCode;
+      case "name_taken":
+        return text.staff.nameTaken;
+      case "no_answer":
+        return noAnswer;
+    }
+  }
+
+  if (hash === setupAddress) {
+    return (
+      <EntryPage>
+        <Setup onSetUp={async (input) => finish(await setUpOwner(input), text.notSaved)} />
+      </EntryPage>
+    );
+  }
+  if (person === undefined) {
+    return (
+      <EntryPage>
+        <h1>{text.queue.title}</h1>
+        {isConnectionLost ? (
+          <p class="message" role="alert">
+            {text.connectionLostBeforeData}
+          </p>
+        ) : (
+          <p>{text.queue.loading}</p>
+        )}
+      </EntryPage>
+    );
+  }
+  if (person === "signed_out") {
+    return (
+      <EntryPage>
+        <SignIn
+          lastName={localStorage.getItem(lastNameKey) ?? ""}
+          onSignIn={async (name, pin) => finish(await signIn({ name, pin }), text.signIn.noAnswer)}
+        />
+      </EntryPage>
+    );
+  }
+  return (
+    <SignedInApp
+      // A different person starts with new screens, and gets no message about the changes of another.
+      key={person.id}
+      person={person}
+      onSignedOut={() => {
+        setPerson("signed_out");
+      }}
+    />
+  );
+}
+
+function EntryPage({ children }: { readonly children: ComponentChildren }): JSX.Element {
+  return (
+    <div class="page">
+      <main>{children}</main>
+    </div>
+  );
+}
+
+interface SignedInAppProps {
+  readonly person: StaffMember;
+  readonly onSignedOut: () => void;
+}
+
+/** It saves its changes on the server. */
+function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
+  const hash = useHash();
   const queue = useQueue();
-  const take = useTakeNext(queue);
-  const change = useChangeStatus(queue);
-  const { staff, person, select } = useSampleStaff();
+  const take = useTakeNext(person, queue);
+  const change = useChangeStatus(person, queue);
   const [savedPlate, setSavedPlate] = useState<string>();
   /** The screen that waits for the answer to a change. */
   const [savingAddress, setSavingAddress] = useState<string>();
+  const [signOutState, setSignOutState] = useState<"none" | "waiting" | "failed">("none");
   const isSaving = savingAddress !== undefined;
   const address = savingAddress ?? hash;
-  const canAdd = person !== undefined && isFrontDesk(person);
-  const canTake = person !== undefined && canTakeJobs(person);
+  const canAdd = isFrontDesk(person);
+  const canTake = canTakeJobs(person);
   const isMyWork = canTake && address === myWorkAddress;
   const jobId = readJobId(address);
   const messages = [
-    person !== undefined && !isSaving ? change.messageFor(person) : undefined,
-    isMyWork && !isSaving && take.hasFailed(person) ? text.myWork.notSaved : undefined,
+    isSaving ? undefined : change.message,
+    isMyWork && !isSaving && take.hasFailed ? text.notSaved : undefined,
+    signOutState === "failed" ? text.signIn.notSignedOut : undefined,
   ].filter((message) => message !== undefined);
 
   useEffect(() => {
@@ -84,11 +172,25 @@ export function StaffApp(): JSX.Element {
 
   return (
     <div class={isMyWork ? "page fixed-cards" : "page"}>
-      <StaffChoice staff={staff} person={person} isDisabled={isSaving} onSelect={select} />
+      <div class="top-row">
+        <span>{`${person.name} · ${person.roles.map((role) => text.roles[role]).join(", ")}`}</span>
+        <button
+          type="button"
+          disabled={isSaving || signOutState === "waiting"}
+          onClick={() => {
+            setSignOutState("waiting");
+            void signOut().then((isSignedOut) => {
+              if (isSignedOut) onSignedOut();
+              else setSignOutState("failed");
+            });
+          }}
+        >
+          {text.signIn.signOut}
+        </button>
+      </div>
       <main>
         {isMyWork ? (
           <MyWorkScreen
-            key={person.id}
             person={person}
             queue={queue}
             take={take}
@@ -109,7 +211,7 @@ export function StaffApp(): JSX.Element {
               ignoreTaps();
             }}
           />
-        ) : person !== undefined && jobId !== undefined ? (
+        ) : jobId !== undefined ? (
           <JobScreen
             key={jobId}
             jobId={jobId}
@@ -156,34 +258,6 @@ export function StaffApp(): JSX.Element {
           />
         )}
       </div>
-    </div>
-  );
-}
-
-interface StaffChoiceProps {
-  readonly staff: readonly StaffMember[];
-  readonly person: StaffMember | undefined;
-  readonly isDisabled: boolean;
-  readonly onSelect: (staffId: number) => void;
-}
-
-function StaffChoice({ staff, person, isDisabled, onSelect }: StaffChoiceProps): JSX.Element {
-  return (
-    <div class="sample-note">
-      <label for="staff-choice">{text.tryAs}</label>
-      <select
-        id="staff-choice"
-        disabled={isDisabled}
-        onChange={(event) => {
-          onSelect(Number(event.currentTarget.value));
-        }}
-      >
-        {staff.map(({ id, name, roles }) => (
-          <option key={id} value={id} selected={id === person?.id}>
-            {`${name} · ${roles.map((role) => text.roles[role]).join(", ")}`}
-          </option>
-        ))}
-      </select>
     </div>
   );
 }
@@ -240,7 +314,7 @@ function MyWorkScreen(props: MyWorkScreenProps): JSX.Element {
       isSaving={isSaving}
       onTakeNext={async (acceptsOneMore) => {
         onSaving(true);
-        const jobInRepair = await take.takeNext(person, acceptsOneMore);
+        const jobInRepair = await take.takeNext(acceptsOneMore);
         onSaving(false);
         return jobInRepair;
       }}
@@ -248,7 +322,7 @@ function MyWorkScreen(props: MyWorkScreenProps): JSX.Element {
         const job = jobs.find(({ id }) => id === jobId);
         if (job === undefined) return undefined;
         onSaving(true);
-        const result = await change.changeStatus(person, job, newChange, acceptsOneMore);
+        const result = await change.changeStatus(job, newChange, acceptsOneMore);
         onSaving(false);
         return result.outcome === "has_job_in_repair" ? result.job : undefined;
       }}
@@ -289,7 +363,7 @@ function JobScreen(props: JobScreenProps): JSX.Element {
           isSaving={isSaving}
           onChangeStatus={async (newChange, acceptsOneMore) => {
             onSaving(true);
-            const result = await change.changeStatus(person, job, newChange, acceptsOneMore);
+            const result = await change.changeStatus(job, newChange, acceptsOneMore);
             onSaving(false);
             if (result.outcome === "changed" || result.outcome === "job_changed") show(result.job);
             return result.outcome === "has_job_in_repair" ? result.job : undefined;
