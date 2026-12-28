@@ -2,12 +2,17 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import type { JobState } from "../../shared/job.ts";
 import { isEasyPin, isPin } from "../../shared/pin.ts";
+import type { StaffRole } from "../../shared/staff.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 
 /** The word always stands beside the color, because a color alone is not information. */
 export function StatusWord({ status }: { readonly status: JobState }): JSX.Element {
   return <span class={`status-word ${status}`}>{text.status[status]}</span>;
+}
+
+export function rolesOf({ roles }: { readonly roles: readonly StaffRole[] }): string {
+  return roles.map((role) => text.roles[role]).join(", ");
 }
 
 interface FieldProps {

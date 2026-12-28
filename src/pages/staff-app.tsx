@@ -10,7 +10,7 @@ import { JobDetail } from "./screens/job-detail.tsx";
 import { AddJob } from "./screens/job-form.tsx";
 import { MyWork } from "./screens/my-work.tsx";
 import { Navigation } from "./screens/navigation.tsx";
-import { BackButton } from "./screens/parts.tsx";
+import { BackButton, rolesOf } from "./screens/parts.tsx";
 import { Queue } from "./screens/queue.tsx";
 import { Setup } from "./screens/setup.tsx";
 import { formatEndOfWait, formatTime } from "./screens/shop-time.ts";
@@ -55,6 +55,8 @@ export function StaffApp(): JSX.Element {
     switch (result.outcome) {
       case "signed_in":
         localStorage.setItem(lastNameKey, result.person.name);
+        // Also for a person who was signed in before and used a setup code.
+        ignoreTaps();
         window.location.replace(canTakeJobs(result.person) ? myWorkAddress : queueAddress);
         setPerson(result.person);
         return undefined;
@@ -74,7 +76,10 @@ export function StaffApp(): JSX.Element {
   if (hash === setupAddress) {
     return (
       <EntryPage>
-        <Setup onSetUp={async (input) => finish(await setUpOwner(input), text.notSaved)} />
+        <Setup
+          signInAddress={queueAddress}
+          onSetUp={async (input) => finish(await setUpOwner(input), text.setup.noAnswer)}
+        />
       </EntryPage>
     );
   }
@@ -173,15 +178,15 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   return (
     <div class={isMyWork ? "page fixed-cards" : "page"}>
       <div class="top-row">
-        <span>{`${person.name} · ${person.roles.map((role) => text.roles[role]).join(", ")}`}</span>
+        <span>{`${person.name} · ${rolesOf(person)}`}</span>
         <button
           type="button"
           disabled={isSaving || signOutState === "waiting"}
           onClick={() => {
             setSignOutState("waiting");
-            void signOut().then((isSignedOut) => {
-              if (isSignedOut) onSignedOut();
-              else setSignOutState("failed");
+            void signOut(person.id).then((outcome) => {
+              setSignOutState(outcome === "no_answer" ? "failed" : "none");
+              if (outcome === "signed_out") onSignedOut();
             });
           }}
         >

@@ -12,6 +12,7 @@ import {
 } from "./parts.tsx";
 
 interface SetupProps {
+  readonly signInAddress: string;
   /** Returns the message for a refused code. After a success, it goes to the next screen. */
   readonly onSetUp: (input: SetupRequest) => Promise<string | undefined>;
 }
@@ -19,7 +20,7 @@ interface SetupProps {
 type Errors = Partial<Record<keyof SetupRequest, string>>;
 
 /** The first owner, or an owner who lost the PIN, uses a setup code here. */
-export function Setup({ onSetUp }: SetupProps): JSX.Element {
+export function Setup({ signInAddress, onSetUp }: SetupProps): JSX.Element {
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<string>();
   const [isSaving, setIsSaving] = useState(false);
@@ -87,9 +88,15 @@ export function Setup({ onSetUp }: SetupProps): JSX.Element {
         </button>
       </form>
       {message !== undefined && (
-        <p ref={showWholeMessage} class="error" role="alert">
-          {message}
-        </p>
+        <>
+          <p ref={showWholeMessage} class="error" role="alert">
+            {message}
+          </p>
+          {/* After a lost answer, the code is possibly used and the PIN is new. */}
+          <a class="button second" href={signInAddress}>
+            {text.signIn.title}
+          </a>
+        </>
       )}
     </>
   );

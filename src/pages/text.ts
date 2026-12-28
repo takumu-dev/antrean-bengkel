@@ -53,6 +53,9 @@ export const text = {
     code: "Kode",
     codeHint: "Kode ini hanya bisa dipakai satu kali.",
     wrongCode: "Kode ini salah, sudah dipakai, atau sudah lewat 24 jam.",
+    /** The code works one time only, so a second try with it is not useful. */
+    noAnswer:
+      "Tidak ada jawaban dari server. PIN baru mungkin sudah tersimpan. Coba masuk dengan PIN itu.",
   },
 
   queue: {

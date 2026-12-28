@@ -14,6 +14,13 @@ function title(page: Page, name: string) {
   return page.getByRole("heading", { level: 1, name });
 }
 
+/** The command of the operator, for the database of these tests. */
+function makeCode(): string {
+  const place = ["--local", "--persist-to", ".wrangler/browser-test"];
+  const output = execFileSync("node", ["scripts/setup-code.ts", ...place], { encoding: "utf8" });
+  return /^Setup code: (\S+)$/m.exec(output)?.[1] ?? "";
+}
+
 async function fillSignIn(page: Page, name: string, pin = samplePin): Promise<void> {
   await page.getByLabel("Nama").fill(name);
   await page.getByLabel("PIN").fill(pin);
@@ -169,6 +176,23 @@ test("a fast second tap on the sign-in button presses nothing on the next screen
   await expect.poll(() => changes.length).toBe(1);
 });
 
+test("a fast second tap on the sign-out button presses nothing on the next screen", async ({
+  page,
+}) => {
+  await signIn(page, "Dewi");
+  await page.goto("/");
+  await page.addStyleTag({ content: "form button { position: fixed; inset: 0; z-index: 9 }" });
+
+  await tap(page.getByRole("button", { name: "Keluar" }));
+  await expect(signInButton(page)).toBeVisible();
+  await tap(signInButton(page));
+  await page.waitForTimeout(300);
+  await expect(page.getByText("PIN harus 6 angka")).toBeHidden();
+
+  await signInButton(page).click();
+  await expect(page.getByText("PIN harus 6 angka")).toBeVisible();
+});
+
 test("a list on the screen goes away at the next update after the end of the sign-in", async ({
   page,
 }) => {
@@ -203,6 +227,22 @@ test("a tab with the person before cannot make a change for the new person", asy
   const phone = await newPhone("Dewi");
   expect(await (await phone.get("/api/jobs")).text()).not.toContain("G1111AA");
   await phone.dispose();
+});
+
+test("the sign-out button of a tab with the person before does not sign out the new person", async ({
+  page,
+}) => {
+  await signIn(page, "Dewi");
+  await page.goto("/");
+  await expect(page.getByText("Dewi · Meja depan")).toBeVisible();
+  // Another tab of the same browser.
+  await signIn(page, "Rian");
+
+  await page.getByRole("button", { name: "Keluar" }).click();
+
+  await expect(page.getByText("Rian · Mekanik, Meja depan")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Keluar" })).toBeEnabled();
+  expect((await page.request.get("/api/session")).status()).toBe(200);
 });
 
 test("a late answer from before the sign-in does not end it", async ({ page }) => {
@@ -265,9 +305,7 @@ test("a sign-out without a connection says that the person is still signed in", 
 test("the operator makes a setup code with a command, and a new owner uses it", async ({
   page,
 }) => {
-  const place = ["--local", "--persist-to", ".wrangler/browser-test"];
-  const output = execFileSync("node", ["scripts/setup-code.ts", ...place], { encoding: "utf8" });
-  const code = /^Setup code: (\S+)$/m.exec(output)?.[1] ?? "";
+  const code = makeCode();
   await page.goto("/#/setup");
   await expect(title(page, "Atur PIN pemilik")).toBeVisible();
   const save = page.getByRole("button", { name: "Simpan" });
@@ -294,6 +332,45 @@ test("the operator makes a setup code with a command, and a new owner uses it", 
   await expect(page.getByRole("alert")).toHaveText(
     "Kode ini salah, sudah dipakai, atau sudah lewat 24 jam.",
   );
+});
+
+test("a lost answer to a setup code says that the new PIN is possibly saved", async ({ page }) => {
+  const code = makeCode();
+  await page.route("/api/setup", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.goto("/#/setup");
+  await page.getByLabel("Kode").fill(code);
+  await page.getByLabel("Nama").fill("Tono");
+  await page.getByLabel("PIN").fill("975310");
+  await page.getByRole("button", { name: "Simpan" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Tidak ada jawaban dari server. PIN baru mungkin sudah tersimpan. Coba masuk dengan PIN itu.",
+  );
+
+  await page.getByRole("link", { name: "Masuk" }).click();
+  await expect(title(page, "Masuk")).toBeVisible();
+  await fillSignIn(page, "Tono", "975310");
+  await signInButton(page).click();
+
+  await expect(page.getByText("Tono · Pemilik")).toBeVisible();
+});
+
+test("an owner who is signed in and uses a setup code gets the pause for taps too", async ({
+  page,
+}) => {
+  const code = makeCode();
+  await signIn(page, "Wulan");
+  await page.goto("/#/setup");
+  await page.getByLabel("Kode").fill(code);
+  await page.getByLabel("Nama").fill("Wulan");
+  await page.getByLabel("PIN").fill(samplePin);
+  await page.waitForTimeout(1000);
+  await page.getByRole("button", { name: "Simpan" }).click();
+
+  await expect(title(page, "Antrean")).toBeVisible();
+  await expect(page.locator("html")).toHaveClass(/ignores-taps/);
 });
 
 test("all states of the pages are easy to read and to tap on a small phone", async ({ page }) => {

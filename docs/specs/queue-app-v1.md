@@ -187,13 +187,13 @@ A job counts one time, on the last day on which it reached ready. If the front d
 ### 6.1 Sign-in
 
 - Staff sign in with a name and a PIN of 6 digits. The owner sets the PIN. The app refuses easy PINs such as `000000` and `123456`.
-- The staff member types the name. The page does not show a list of names, because all people on the internet can open it. The phone remembers the last name. Capital letters in the name make no difference.
+- The staff member types the name. The page does not show a list of names, because all people on the internet can open it. The phone remembers the last name. The letters A to Z can be capital or small.
 - A sign-in stays valid for 30 days on that phone, counted from the sign-in. Then the page asks for the name and the PIN again.
 - A person can sign out with the button "Keluar". Thus two people can use one device one after the other.
 - After the sign-in, a mechanic sees "Pekerjaan saya" first. Each other person sees the queue.
 - Five wrong PINs in sequence lock the name for 15 minutes. The page shows the time of the next try. Phones that are already signed in continue to work. A sequence ends one day after its first wrong PIN.
 - The app gives the same answer for a wrong PIN and for an unknown name.
-- There is also a limit on wrong tries from one internet address, because an attacker can try one PIN on many names. All devices of the shop share one address, so this limit is higher: 30 wrong tries in 15 minutes lock the address for 15 minutes. All IPv6 addresses with the same first 64 bits count as one address.
+- There is also a limit on wrong tries from one internet address, because an attacker can try one PIN on many names. All devices of the shop share one address, so this limit is higher: 30 wrong tries in 15 minutes lock the address for 15 minutes. The time starts at the first wrong try. All IPv6 addresses with the same first 64 bits count as one address.
 
 ### 6.2 Staff
 
@@ -203,7 +203,7 @@ A job counts one time, on the last day on which it reached ready. If the front d
 - **Remove.** This stops the sign-in and removes the name from all lists of active staff. Old jobs and reports keep the name.
 - When a stopped or removed mechanic is the named mechanic of a waiting job, or the repair mechanic of a job that is not ready, the front desk sees a notice with these jobs. The front desk then gives each job to another mechanic or removes the name.
 - The last owner cannot be removed. For the last owner, "stop sign-in" is not available. They set a new PIN, which ends all other sign-ins.
-- **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours. The owner types it on the page `/#/setup`, together with a name and a new PIN. No other page has a link to this page. For an owner who has a PIN, the new PIN ends all sign-ins of that person. The code does not work for the name of a person who is not an owner.
+- **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours. The owner types it on the page `/#/setup`, together with a name and a new PIN. No other page has a link to this page. For an owner who has a PIN, the new PIN ends all sign-ins of that person. The code does not work for the name of a person who is not an owner. If the answer to the code is lost, the page says that the new PIN is possibly saved and gives a link to the sign-in page.
 
 ### 6.3 Customer link
 
@@ -224,7 +224,7 @@ A job counts one time, on the last day on which it reached ready. If the front d
 
 - Each request that changes data must come from the pages of the app. The server checks the origin and the sign-in cookie. Scripts cannot read the cookie.
 - Without a valid sign-in, the server refuses each request of a staff page, also a request that only reads.
-- A change also says which person the page shows. If a different person signed in on the same browser, the server refuses the change, and the page then shows the new person.
+- A change and a sign-out also say which person the page shows. If a different person signed in on the same browser, the server refuses the request, and the page then shows the new person.
 - The database keeps only a hash of the sign-in token and of the setup code. For a wrong try, it keeps a keyed hash of the typed name and of the internet address, and not the text.
 - A slow PIN hash does not fit in the CPU time of the free hosting plan. The app uses a keyed hash (HMAC-SHA-256) with a different salt for each person and a secret that is not in the database. A PIN of 6 digits has only one million values. If a person steals the database and the secret, they can find all PINs quickly. The lock protects against tries through the internet. See [the decision](../adr/0004-a-keyed-hash-for-the-pin.md).
 - Search engines do not index any page. Pages with a private address send no referrer.

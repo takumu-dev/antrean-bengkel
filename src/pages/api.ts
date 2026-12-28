@@ -84,10 +84,14 @@ async function sendSignIn(address: string, input: SignInRequest): Promise<SignIn
   return { outcome: "no_answer" };
 }
 
-/** Returns `false` if the phone is possibly still signed in. */
-export async function signOut(): Promise<boolean> {
-  const answer = await request("/api/sign-out", post({}));
-  return answer?.status === 200 || isRefusedSignIn(answer);
+/**
+ * "refused": the person of this page is not signed in any more. A different person possibly is, and
+ * stays signed in.
+ */
+export async function signOut(staffId: number): Promise<"signed_out" | "refused" | "no_answer"> {
+  const answer = await sendChange("/api/sign-out", {}, staffId);
+  if (isRefusedSignIn(answer)) return "refused";
+  return answer?.status === 200 ? "signed_out" : "no_answer";
 }
 
 export type SaveResult =
@@ -168,7 +172,7 @@ interface Answer {
 
 function sendChange(
   address: string,
-  input: NewJob | TakeNextRequest | StatusChangeRequest,
+  input: NewJob | TakeNextRequest | StatusChangeRequest | Record<string, never>,
   staffId: number,
 ): Promise<Answer | undefined> {
   return send(address, post(input, { [staffIdHeader]: staffId.toString() }));

@@ -167,6 +167,35 @@ test("slow tries count too, and capital letters give no extra tries", async () =
   expect((await signIn("Agus", wrongPin)).status).toBe(429);
 });
 
+test("one day after the first wrong PIN, the count starts again", async () => {
+  await tryWrongPins("Agus", 4);
+  setTime(dayMs);
+
+  expect((await signIn("Agus", wrongPin)).status).toBe(401);
+});
+
+test("a sign-in with the old PIN does not start while the person gets a new PIN", async () => {
+  // The new PIN comes after the check of the old one, and before the start of the sign-in.
+  const db = env.DB;
+  const batch = db.batch.bind(db);
+  vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+    const results = await batch(statements);
+    await db.exec("UPDATE staff SET pin_hash = 'new' WHERE name = 'Agus'");
+    return results;
+  });
+  const request = new Request<unknown, IncomingRequestCfProperties>(`${origin}/api/sign-in`, {
+    method: "POST",
+    headers: { Origin: origin },
+    body: JSON.stringify({ name: "Agus", pin: samplePin }),
+  });
+
+  const response = await worker.fetch(request, { ...env, DB: db });
+
+  expect(response.status).toBe(401);
+  expect(response.headers.get("Set-Cookie")).toBeNull();
+  expect(await env.DB.prepare("SELECT count(*) AS count FROM session").first("count")).toBe(0);
+});
+
 test("a wrong PIN and an unknown name give the same answers until the lock and after it", async () => {
   for (let count = 0; count < 7; count += 1) {
     const wrong = await read(await signIn("Agus", wrongPin));

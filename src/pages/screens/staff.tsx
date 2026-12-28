@@ -2,7 +2,15 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isStaffRole, staffRoles, type StaffRole } from "../../shared/staff.ts";
 import { text } from "../text.ts";
-import { Field, NewPinField, Question, findPinError, focusFirstError, readText } from "./parts.tsx";
+import {
+  Field,
+  NewPinField,
+  Question,
+  findPinError,
+  focusFirstError,
+  readText,
+  rolesOf,
+} from "./parts.tsx";
 import type { StaffMember } from "./staff-member.ts";
 
 interface StaffListProps {
@@ -235,8 +243,4 @@ export function AddStaff({ usedNames, onAdd }: AddStaffProps): JSX.Element {
       </form>
     </>
   );
-}
-
-function rolesOf(member: StaffMember): string {
-  return member.roles.map((role) => text.roles[role]).join(", ");
 }
