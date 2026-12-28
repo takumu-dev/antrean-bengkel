@@ -1,11 +1,4 @@
-/** The five statuses of the glossary, and the end of a job that the shop does not complete. */
-export type JobState =
-  "waiting" | "in_repair" | "waiting_for_parts" | "ready" | "collected" | "cancelled";
-
-/** In the order of the queue screen and the TV. */
-export const openStates = ["ready", "in_repair", "waiting_for_parts", "waiting"] as const;
-
-export type OpenState = (typeof openStates)[number];
+import type { JobState } from "../../shared/job.ts";
 
 export interface JobEvent {
   readonly time: Date;
@@ -35,12 +28,11 @@ export interface Job extends Omit<JobInput, "customerName"> {
   readonly history: readonly JobEvent[];
 }
 
-export function isOpenState(status: JobState): status is OpenState {
-  return openStates.some((openState) => openState === status);
-}
+/** The part of a job that gives its place in the queue. */
+type Place = Pick<Job, "id" | "status" | "namedMechanic">;
 
 /** Section 5.2 of the specification: the waiting jobs that must start before this job. */
-export function numberInFront(job: Job, jobs: readonly Job[]): number {
+export function numberInFront(job: Place, jobs: readonly Place[]): number {
   return jobs.filter(
     (other) =>
       other.status === "waiting" &&

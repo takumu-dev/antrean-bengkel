@@ -1,7 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
+import type { JobState } from "../../shared/job.ts";
 import { text } from "../text.ts";
-import type { JobState } from "./job.ts";
 
 /** The word always stands beside the color, because a color alone is not information. */
 export function StatusWord({ status }: { readonly status: JobState }): JSX.Element {
@@ -63,6 +63,22 @@ export function Question({ question, yes, no = text.no, onYes, onNo }: QuestionP
         {no}
       </button>
     </dialog>
+  );
+}
+
+/** Goes to the screen before. `firstAddress` is for a person who opened this screen directly. */
+export function BackButton({ firstAddress }: { readonly firstAddress: string }): JSX.Element {
+  return (
+    <button
+      type="button"
+      class="second back"
+      onClick={() => {
+        if (window.history.length > 1) window.history.back();
+        else window.location.hash = firstAddress;
+      }}
+    >
+      {text.back}
+    </button>
   );
 }
 

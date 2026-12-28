@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import { formatPlate, normalizePlate } from "../plate.ts";
+import { formatPlate, normalizePlate } from "../../shared/plate.ts";
 import { text } from "../text.ts";
 import type { Job } from "./job.ts";
 import { Field, StatusWord, readText } from "./parts.tsx";

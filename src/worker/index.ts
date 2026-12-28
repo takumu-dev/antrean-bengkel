@@ -1,7 +1,8 @@
-import { isJobStatus, type JobStatus } from "../shared/job.ts";
-import { changeJobStatus, listJobs } from "./jobs.ts";
-
-const jobStatusAddress = new URLPattern({ pathname: "/api/jobs/:id(\\d+)/status" });
+import { maxLength, type NewJob } from "../shared/job.ts";
+import { hasPlateLength, normalizePlate } from "../shared/plate.ts";
+import { canAddJobs } from "../shared/staff.ts";
+import { addJob, listOpenJobs } from "./jobs.ts";
+import { findSender, listStaff } from "./staff.ts";
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -16,32 +17,65 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 async function answer(request: Request, env: Env): Promise<Response> {
-  if (new URL(request.url).pathname === "/api/jobs") {
-    if (request.method !== "GET") return methodNotAllowed("GET");
-    return Response.json({ jobs: await listJobs(env.DB) });
+  switch (new URL(request.url).pathname) {
+    case "/api/jobs":
+      if (request.method === "GET") return Response.json({ jobs: await listOpenJobs(env.DB) });
+      if (request.method === "POST") return answerNewJob(request, env);
+      return methodNotAllowed("GET, POST");
+    // The sign-in will replace this list. It lets a tester select who they are.
+    case "/api/sample-staff":
+      if (request.method === "GET") return Response.json({ staff: await listStaff(env.DB) });
+      return methodNotAllowed("GET");
+    default:
+      return failure(404, "unknown_address");
   }
-
-  const jobId = jobStatusAddress.exec(request.url)?.pathname.groups["id"];
-  if (jobId !== undefined) {
-    if (request.method !== "PUT") return methodNotAllowed("PUT");
-    const status = await readStatus(request);
-    if (status === undefined) return failure(400, "unknown_status");
-    const job = await changeJobStatus(env.DB, Number(jobId), status);
-    return job === null ? failure(404, "unknown_job") : Response.json(job);
-  }
-
-  return failure(404, "unknown_address");
 }
 
-async function readStatus(request: Request): Promise<JobStatus | undefined> {
+async function answerNewJob(request: Request, env: Env): Promise<Response> {
+  const sender = await findSender(env.DB, request);
+  if (sender === null || !canAddJobs(sender)) return failure(403, "not_permitted");
+  const input = await readNewJob(request);
+  if (input === undefined) return failure(400, "wrong_data");
+
+  const { outcome, job } = await addJob(env.DB, input, sender.id, new Date());
+  return outcome === "saved"
+    ? Response.json(job, { status: 201 })
+    : Response.json({ error: outcome, job }, { status: 409 });
+}
+
+/** Returns `undefined` if a value is missing or wrong. */
+async function readNewJob(request: Request): Promise<NewJob | undefined> {
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return undefined;
   }
-  if (typeof body !== "object" || body === null || !("status" in body)) return undefined;
-  return isJobStatus(body.status) ? body.status : undefined;
+  if (typeof body !== "object" || body === null) return undefined;
+
+  const input = {
+    plate: normalizePlate(readText(body, "plate")),
+    customerName: readText(body, "customerName"),
+    problem: readText(body, "problem"),
+    requestNumber: readText(body, "requestNumber"),
+    acceptsSecondJob: "acceptsSecondJob" in body && body.acceptsSecondJob === true,
+  };
+  const isCorrect =
+    hasPlateLength(input.plate) &&
+    hasLength(input.customerName, maxLength.customerName) &&
+    hasLength(input.problem, maxLength.problem) &&
+    /^[0-9a-f-]{36}$/.test(input.requestNumber);
+  return isCorrect ? input : undefined;
+}
+
+/** The text without spaces at its ends, or an empty text if there is none. */
+function readText(body: object, name: string): string {
+  const value: unknown = Object.entries(body).find(([key]) => key === name)?.[1];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function hasLength(value: string, longest: number): boolean {
+  return value !== "" && value.length <= longest;
 }
 
 function failure(httpStatus: number, error: string): Response {

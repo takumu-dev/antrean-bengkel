@@ -1,6 +1,8 @@
-import type { Job, JobEvent, JobState } from "../screens/job.ts";
+import type { JobState } from "../../shared/job.ts";
+import type { StaffRole } from "../../shared/staff.ts";
+import type { Job, JobEvent } from "../screens/job.ts";
 import type { DayReport } from "../screens/report.tsx";
-import type { StaffMember, StaffRole } from "../screens/staff-member.ts";
+import type { StaffMember } from "../screens/staff-member.ts";
 import { text } from "../text.ts";
 
 /** The sample shop always has the same day, so that its numbers and times agree. */

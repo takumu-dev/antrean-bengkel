@@ -1,10 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const waiting = { id: 1, plate: "B1234XYZ", status: "waiting" };
+const waiting = {
+  id: 1,
+  plate: "B1234XYZ",
+  customerName: "Pak Yanto",
+  problem: "Servis rutin",
+  status: "waiting",
+};
 const inRepair = { ...waiting, status: "in_repair" };
+const newJob = { ...waiting, id: 2, plate: "D1234ABC" };
 
-function job(page: Page) {
-  return page.getByRole("article", { name: "B 1234 XYZ" });
+function group(page: Page, status: string) {
+  return page.getByRole("region", { name: `${status} (1)`, exact: true });
+}
+
+function connectionLost(page: Page) {
+  return page.getByRole("alert").filter({ hasText: "Koneksi terputus" });
 }
 
 async function setVisibility(page: Page, state: "hidden" | "visible"): Promise<void> {
@@ -12,6 +23,11 @@ async function setVisibility(page: Page, state: "hidden" | "visible"): Promise<v
     Object.defineProperty(document, "visibilityState", { value: newState, configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
+}
+
+/** Lets the page show the answers that it has. */
+async function waitForScreen(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise(requestAnimationFrame));
 }
 
 test("a page that is not visible asks for nothing, and asks at once when it is visible again", async ({
@@ -24,87 +40,125 @@ test("a page that is not visible asks for nothing, and asks at once when it is v
   });
   await page.clock.install();
   await page.goto("/");
-  await expect(job(page)).toContainText("Menunggu");
+  await expect(group(page, "Menunggu")).toContainText("B 1234 XYZ");
 
   await setVisibility(page, "hidden");
   await page.clock.runFor(60_000);
   expect(requests).toBe(1);
 
   await setVisibility(page, "visible");
-  await expect(job(page)).toContainText("Dikerjakan");
+  await expect(group(page, "Dikerjakan")).toContainText("B 1234 XYZ");
   expect(requests).toBe(2);
 });
 
-test("the page keeps the last data when an update fails, and tries again", async ({ page }) => {
-  const answers = ["waiting", "failure", "wrong", "in_repair"];
+test("one failed update shows nothing, and two show the time of the last update", async ({
+  page,
+}) => {
+  const answers = ["good", "failure", "good", "failure", "wrong", "good"];
   await page.route("/api/jobs", async (route) => {
     const answer = answers.shift();
     if (answer === "failure") await route.abort();
-    else if (answer === "wrong")
+    else if (answer === "wrong") {
       await route.fulfill({ json: { jobs: [{ ...waiting, status: "sold" }] } });
-    else await route.fulfill({ json: { jobs: [{ ...waiting, status: answer }] } });
+    } else await route.fulfill({ json: { jobs: [waiting] } });
   });
+  async function goToAnswer(number: number): Promise<void> {
+    await page.clock.runFor(10_000);
+    await expect.poll(() => answers.length).toBe(6 - number);
+    await waitForScreen(page);
+  }
+  // 14:30:00 in the time zone of the shop.
+  await page.clock.install({ time: new Date("2026-12-16T07:30:00Z") });
+  await page.goto("/");
+  await expect(group(page, "Menunggu")).toContainText("B 1234 XYZ");
+
+  await goToAnswer(2);
+  await expect(connectionLost(page)).toBeHidden();
+  await goToAnswer(3);
+  await goToAnswer(4);
+  await expect(connectionLost(page)).toBeHidden();
+
+  await goToAnswer(5);
+  await expect(connectionLost(page)).toContainText("16 Des 2026, 14.30");
+  await expect(connectionLost(page)).toBeInViewport({ ratio: 1 });
+  await expect(group(page, "Menunggu")).toContainText("B 1234 XYZ");
+
+  await goToAnswer(6);
+  await expect(connectionLost(page)).toBeHidden();
+});
+
+test("a page that never got the queue says that the connection is lost", async ({ page }) => {
+  await page.route("/api/jobs", (route) => route.abort());
   await page.clock.install();
   await page.goto("/");
-  await expect(job(page)).toContainText("Menunggu");
+  await expect(page.getByText("Memuat antrean")).toBeVisible();
 
   await page.clock.runFor(10_000);
-  await expect.poll(() => answers.length).toBe(2);
-  await expect(job(page)).toContainText("Menunggu");
-  await page.clock.runFor(10_000);
-  await expect.poll(() => answers.length).toBe(1);
-  await expect(job(page)).toContainText("Menunggu");
 
-  await page.clock.runFor(10_000);
-  await expect(job(page)).toContainText("Dikerjakan");
+  await expect(connectionLost(page)).toBeVisible();
+  await expect(page.getByText("Memuat antrean")).toBeHidden();
 });
 
-test("the page says when a change is not saved, until a change is saved", async ({ page }) => {
-  let online = false;
-  await page.route("/api/jobs", (route) => route.fulfill({ json: { jobs: [waiting] } }));
-  await page.route("/api/jobs/1/status", async (route) => {
-    if (online) await route.fulfill({ json: inRepair });
-    else await route.abort();
-  });
-  await page.goto("/");
+async function addNewJob(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "Tambah motor" }).click();
+  await page.getByLabel("Nomor plat").fill("D 1234 ABC");
+  await page.getByLabel("Nama pelanggan").fill("Bu Tuti");
+  await page.getByLabel("Keluhan").fill("Ganti oli");
+  await page.getByRole("button", { name: "Tambah motor" }).click();
+}
 
-  await page.getByRole("button", { name: "Mulai kerjakan" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Perubahan tidak tersimpan. Coba lagi.");
-  await expect(job(page)).toContainText("Menunggu");
-
-  online = true;
-  await page.getByRole("button", { name: "Mulai kerjakan" }).click();
-  await expect(page.getByRole("alert")).toBeHidden();
-});
-
-test("a late answer with old data does not replace a saved change", async ({ page }) => {
+test("a late answer with an old list does not remove a new job", async ({ page }) => {
   let sendOldList: (() => void) | undefined;
-  let requests = 0;
+  let updates = 0;
   await page.route("/api/jobs", async (route) => {
-    requests += 1;
-    const jobs = [requests <= 2 ? waiting : inRepair];
-    if (requests === 2) {
+    if (route.request().method() === "POST") {
+      await route.fulfill({ status: 201, json: newJob });
+      return;
+    }
+    updates += 1;
+    if (updates > 2) {
+      await route.abort();
+      return;
+    }
+    if (updates === 2) {
       await new Promise<void>((resolve) => {
         sendOldList = resolve;
       });
     }
-    await route.fulfill({ json: { jobs } });
+    await route.fulfill({ json: { jobs: [waiting] } });
   });
-  await page.route("/api/jobs/1/status", (route) => route.fulfill({ json: inRepair }));
   await page.clock.install();
   await page.goto("/");
-  await expect(job(page)).toContainText("Menunggu");
+  await expect(group(page, "Menunggu")).toContainText("B 1234 XYZ");
   await page.clock.runFor(10_000);
   await expect.poll(() => sendOldList).toBeDefined();
 
-  await page.getByRole("button", { name: "Mulai kerjakan" }).click();
-  await expect(job(page)).toContainText("Dikerjakan");
+  await addNewJob(page);
+  await expect(page.getByText("D 1234 ABC", { exact: true })).toBeVisible();
   const oldAnswer = page.waitForResponse("/api/jobs");
   sendOldList?.();
   await (await oldAnswer).finished();
-  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await waitForScreen(page);
 
-  await expect(job(page)).toContainText("Dikerjakan");
+  await expect(page.getByText("D 1234 ABC", { exact: true })).toBeVisible();
+});
+
+test("a new job shows at once, also when the next update fails", async ({ page }) => {
+  let updates = 0;
+  await page.route("/api/jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({ status: 201, json: newJob });
+      return;
+    }
+    updates += 1;
+    if (updates === 1) await route.fulfill({ json: { jobs: [waiting] } });
+    else await route.abort();
+  });
+  await page.goto("/");
+
+  await addNewJob(page);
+
+  await expect(page.getByRole("region", { name: "Menunggu (2)" })).toContainText("D 1234 ABC");
 });
 
 test("an answer that takes longer than the time between two updates still shows", async ({
@@ -126,28 +180,13 @@ test("an answer that takes longer than the time between two updates still shows"
   });
   await page.clock.install();
   await page.goto("/");
-  await expect(job(page)).toContainText("Menunggu");
+  await expect(group(page, "Menunggu")).toBeVisible();
   await page.clock.runFor(20_000);
   await expect.poll(() => requests).toBe(3);
 
   sendSecondList?.();
 
-  await expect(job(page)).toContainText("Dikerjakan");
-});
-
-test("a saved change shows at once, also when the next update fails", async ({ page }) => {
-  let requests = 0;
-  await page.route("/api/jobs", async (route) => {
-    requests += 1;
-    if (requests === 1) await route.fulfill({ json: { jobs: [waiting] } });
-    else await route.abort();
-  });
-  await page.route("/api/jobs/1/status", (route) => route.fulfill({ json: inRepair }));
-  await page.goto("/");
-
-  await page.getByRole("button", { name: "Mulai kerjakan" }).click();
-
-  await expect(job(page)).toContainText("Dikerjakan");
+  await expect(group(page, "Dikerjakan")).toBeVisible();
 });
 
 test("a late update does not replace a newer update", async ({ page }) => {
@@ -165,14 +204,14 @@ test("a late update does not replace a newer update", async ({ page }) => {
   });
   await page.clock.install();
   await page.goto("/");
-  await expect(job(page)).toContainText("Menunggu");
+  await expect(group(page, "Menunggu")).toBeVisible();
   await page.clock.runFor(20_000);
-  await expect(job(page)).toContainText("Dikerjakan");
+  await expect(group(page, "Dikerjakan")).toBeVisible();
 
   const oldAnswer = page.waitForResponse("/api/jobs");
   sendOldList?.();
   await (await oldAnswer).finished();
-  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await waitForScreen(page);
 
-  await expect(job(page)).toContainText("Dikerjakan");
+  await expect(group(page, "Dikerjakan")).toBeVisible();
 });

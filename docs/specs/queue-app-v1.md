@@ -144,17 +144,17 @@ These statements must always be true:
 
 ### 5.4 Add a job
 
-- The plate number is necessary. The customer name and the problem are necessary.
+- The plate number is necessary. The customer name and the problem are necessary. The name has 100 characters or fewer, and the problem has 500 or fewer.
 - The server removes spaces and other signs from the plate and changes it to capital letters, for example `d 1234-abc` becomes `D1234ABC`. The screens show `D 1234 ABC`.
 - A plate has 2 to 12 letters and digits. If it does not have the usual Indonesian shape, the app shows a note, but it accepts the plate. New motorcycles can have a temporary number.
-- If the plate already has an open job, the app shows that job and asks if the front desk wants to continue. It does not block.
+- If the plate already has an open job, the app shows that job and asks if the front desk wants to continue. It does not block. The server makes this check, because the list on a phone can be some seconds old.
 - After the job is saved, the laptop shows the QR code of the customer link.
 
 ### 5.5 Changes that must not get lost or happen two times
 
 - The app says "saved" only after the server confirms the change.
-- If the connection fails, the app says that the change is not saved. It keeps the text in the form.
-- Each change has a request number that the phone makes. If the phone sends the same request again, the server does the change one time and gives the same answer.
+- If the connection fails, the app says that the change is not saved. It keeps the text in the form. A request without an answer after 15 seconds is a failed connection.
+- Each change has a request number that the phone makes. If the phone sends the same request again, the server does the change one time and gives the same answer. After a failed try, the same text keeps its number. A different text gets a new number.
 - Each job has a version number. If another person changed the job first, the server refuses the change, and the app shows the new data.
 - A change and its row in the job history are saved together, or not at all.
 

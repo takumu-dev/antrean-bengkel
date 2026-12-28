@@ -1,14 +1,5 @@
-export const staffRoles = ["owner", "front_desk", "mechanic"] as const;
+import type { StaffMember as SharedStaffMember } from "../../shared/staff.ts";
 
-export type StaffRole = (typeof staffRoles)[number];
-
-export interface StaffMember {
-  readonly id: number;
-  readonly name: string;
-  readonly roles: readonly StaffRole[];
+export interface StaffMember extends SharedStaffMember {
   readonly accessStopped: boolean;
-}
-
-export function isStaffRole(value: unknown): value is StaffRole {
-  return staffRoles.some((role) => role === value);
 }

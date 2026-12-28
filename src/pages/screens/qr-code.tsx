@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 import { encode } from "uqr";
-import { formatPlate } from "../plate.ts";
+import { formatPlate } from "../../shared/plate.ts";
 import { text } from "../text.ts";
 
 interface QrCodeScreenProps {

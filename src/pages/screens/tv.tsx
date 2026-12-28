@@ -1,6 +1,7 @@
 import type { JSX } from "preact";
-import { formatPlate } from "../plate.ts";
-import { openStates, type Job } from "./job.ts";
+import { openStates } from "../../shared/job.ts";
+import { formatPlate } from "../../shared/plate.ts";
+import type { Job } from "./job.ts";
 import { StatusWord } from "./parts.tsx";
 
 export function Tv({ jobs }: { readonly jobs: readonly Job[] }): JSX.Element {

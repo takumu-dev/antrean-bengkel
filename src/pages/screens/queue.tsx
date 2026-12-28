@@ -1,14 +1,22 @@
 import type { JSX } from "preact";
 import { useRef } from "preact/hooks";
-import { formatPlate } from "../plate.ts";
+import { openStates, type OpenState } from "../../shared/job.ts";
+import { formatPlate } from "../../shared/plate.ts";
 import { text } from "../text.ts";
-import { numberInFront, openStates, type Job, type OpenState } from "./job.ts";
+import { numberInFront, type Job } from "./job.ts";
+
+/** The part of a job that a card shows. */
+type CardJob = Pick<
+  Job,
+  "id" | "plate" | "customerName" | "problem" | "status" | "namedMechanic" | "repairMechanic"
+>;
 
 interface QueueProps {
-  readonly jobs: readonly Job[];
+  readonly jobs: readonly CardJob[];
   /** Only the front desk and the owner can add a job. */
   readonly addAddress: string | undefined;
-  readonly jobAddress: (jobId: number) => string;
+  /** Without this function, the cards are not links. */
+  readonly jobAddress?: (jobId: number) => string;
 }
 
 export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element {
@@ -56,7 +64,7 @@ export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element
                   job={job}
                   status={status}
                   inFront={numberInFront(job, jobs)}
-                  address={jobAddress(job.id)}
+                  address={jobAddress?.(job.id)}
                 />
               ))}
             </section>
@@ -67,15 +75,15 @@ export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element
 }
 
 interface JobCardProps {
-  readonly job: Job;
+  readonly job: CardJob;
   readonly status: OpenState;
   readonly inFront: number;
-  readonly address: string;
+  readonly address: string | undefined;
 }
 
 function JobCard({ job, status, inFront, address }: JobCardProps): JSX.Element {
-  return (
-    <a class="card small" href={address}>
+  const content = (
+    <>
       <span class="plate-and-name">
         <strong class="plate">{formatPlate(job.plate)}</strong>
         <span class="name">{job.customerName}</span>
@@ -92,6 +100,13 @@ function JobCard({ job, status, inFront, address }: JobCardProps): JSX.Element {
           {job.namedMechanic !== null && ` · ${text.queue.onlyFor(job.namedMechanic)}`}
         </span>
       )}
+    </>
+  );
+  return address === undefined ? (
+    <article class="card small">{content}</article>
+  ) : (
+    <a class="card small" href={address}>
+      {content}
     </a>
   );
 }

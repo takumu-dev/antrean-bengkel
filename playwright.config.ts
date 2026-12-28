@@ -6,7 +6,7 @@ const executablePath = process.env["CHROMIUM_PATH"];
 
 export default defineConfig({
   testDir: "test/browser",
-  // All tests use one server and one sample job.
+  // All tests use one server and one database.
   workers: 1,
   forbidOnly: true,
   reporter: "list",

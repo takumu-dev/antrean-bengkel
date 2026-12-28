@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
+import type { JobState } from "../../shared/job.ts";
 import { text } from "../text.ts";
-import type { JobState } from "./job.ts";
 
 type NextState = keyof typeof text.job.moveTo;
 
