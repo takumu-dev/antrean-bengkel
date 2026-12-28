@@ -252,9 +252,9 @@ Rules for all screens:
 - Buttons are 48 px high or more. Text contrast is 4.5 to 1 or more.
 - All Indonesian text is in one file, so that a person can check it without the code.
 
-**Queue.** The groups have the same order as the TV. The cards are small, because the shop has about 25 motorcycles a day. On a phone, the groups are below each other. A button for each status, with the number of its jobs, goes to its group. On the laptop, the groups are beside each other and need no buttons.
+**Queue.** The groups have the same order as the TV. The cards are small, because the shop has about 25 motorcycles a day. On a phone, the groups are below each other. A button for each status, with the number of its jobs, goes to its group. The buttons are in one row that stays at the top while the list moves. On the laptop, the groups are beside each other and need no buttons.
 
-**TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. There is always space between a plate and its status, also for the widest plate. If all jobs do not fit, the page shows the next part after 10 seconds.
+**TV.** The page is made for a TV of 32 inches at 1920 x 1080. Ready jobs come first, then in repair, waiting for parts, and waiting in queue order. The plate letters are 5% of the screen height or more. There is always space between a plate and its status, also for the widest plate. If all jobs do not fit, the page shows the next part after 10 seconds. Then it also shows the number of the part and of all parts, for example "1/2".
 
 **Updates.** Staff pages and the TV ask the server for new data each 10 seconds. The customer page asks each 30 seconds. A page that is not visible does not ask. When it becomes visible again, it asks immediately.
 

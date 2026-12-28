@@ -63,7 +63,27 @@ test("on a phone, a button for each status goes to its jobs", async ({ page }) =
   await expect(firstWaitingJob).not.toBeInViewport();
   await page.getByRole("button", { name: "Menunggu (6)" }).click();
   await expect(firstWaitingJob).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole("heading", { name: "Menunggu (6)" })).toBeInViewport({ ratio: 1 });
+  const title = page.getByRole("heading", { name: "Menunggu (6)" });
+  await expect(title).toBeInViewport({ ratio: 1 });
+
+  // The buttons stay on the screen in one row, and they do not cover the title of the group.
+  const buttons = await page.locator(".status-buttons button").all();
+  expect(buttons).toHaveLength(4);
+  const boxes = await Promise.all(buttons.map((button) => button.boundingBox()));
+  const row = await page.locator(".status-buttons").boundingBox();
+  expect(new Set(boxes.map((box) => box?.y)).size).toBe(1);
+  expect(row?.height).toBeLessThanOrEqual(60);
+  expect((await title.boundingBox())?.y).toBeGreaterThanOrEqual((row?.y ?? 0) + (row?.height ?? 0));
+  for (const button of buttons) {
+    await expect(button).toBeInViewport({ ratio: 1 });
+    expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+  }
+  await page.getByRole("button", { name: "Siap diambil (2)" }).click();
+  await expect(page.getByRole("heading", { name: "Siap diambil (2)" })).toBeInViewport({
+    ratio: 1,
+  });
 
   await page.setViewportSize({ width: 1366, height: 768 });
   await expect(page.getByRole("button", { name: "Menunggu (6)" })).toBeHidden();

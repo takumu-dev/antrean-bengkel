@@ -215,20 +215,27 @@ button:disabled {
   margin: 0;
 }
 
+/* One row that stays on the screen, below the note, while the list moves. */
 .status-buttons {
+  position: sticky;
+  z-index: 1;
+  top: 3rem;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
+  grid-template-columns: repeat(4, auto);
+  gap: 0.25rem;
+  margin: 0 -0.75rem;
+  padding: 0.25rem 0;
+  background: #f3f4f6;
 }
 
 .status-buttons button {
   min-height: 3rem;
   margin: 0;
-  padding: 0.125rem 0.5rem;
+  padding: 0 0.125rem;
   border-color: var(--status-color);
   color: var(--status-color);
-  font-size: 0.9375rem;
-  line-height: 1.2;
+  font-size: 0.8125rem;
+  line-height: 1.1;
 }
 
 .status-buttons button:disabled {
@@ -237,8 +244,8 @@ button:disabled {
 }
 
 .groups section {
-  /* The note at the top of the page must not cover the title of a group. */
-  scroll-margin-top: 3rem;
+  /* The note and the status buttons must not cover the title of a group. */
+  scroll-margin-top: 6.5rem;
 }
 
 .groups h2 {
