@@ -56,6 +56,17 @@ export const text = {
     notSignedOut: "Anda belum keluar. Periksa koneksi internet, lalu coba lagi.",
   },
 
+  /** The change of the mechanic of one job. */
+  moveJob: {
+    to: "Pindahkan ke",
+    submit: "Pindahkan",
+    unavailable: "Mekanik ini tidak bisa dipilih lagi. Pilih mekanik lain.",
+    notSaved: (plate: string) =>
+      `Mekanik untuk ${plate} belum tersimpan. Periksa koneksi internet, lalu coba lagi.`,
+    changedFirst: (plate: string) =>
+      `Perubahan untuk ${plate} tidak tersimpan, karena datanya baru saja berubah. Periksa lagi di antrean.`,
+  },
+
   /** For the first owner, or for an owner who lost the PIN. */
   setup: {
     title: "Atur PIN pemilik",

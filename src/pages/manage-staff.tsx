@@ -8,6 +8,7 @@ import { BackButton } from "./screens/parts.tsx";
 import { AddStaff, StaffDetail, StaffList } from "./screens/staff.tsx";
 import { text } from "./text.ts";
 import type { LiveQueue } from "./use-queue.ts";
+import type { ChangeOfJob } from "./use-change-job.ts";
 import { useShortTime } from "./use-short-time.ts";
 import { useStaff, type LiveStaff } from "./use-staff.ts";
 
@@ -28,6 +29,7 @@ interface ManageStaffProps {
   readonly owner: StaffMember;
   readonly address: string;
   readonly queue: LiveQueue;
+  readonly change: ChangeOfJob;
   readonly jobAddress: (jobId: number) => string;
   readonly isSaving: boolean;
   readonly onSaving: (isSaving: boolean) => void;
@@ -35,7 +37,7 @@ interface ManageStaffProps {
 
 /** The screens of the owner for the staff. The server checks each change again. */
 export function ManageStaff(props: ManageStaffProps): JSX.Element {
-  const { owner, address, queue, jobAddress, isSaving, onSaving } = props;
+  const { owner, address, queue, change, jobAddress, isSaving, onSaving } = props;
   const live = useStaff();
   const { staff } = live;
   const [savedName, setSavedName] = useShortTime<string>();
@@ -70,9 +72,9 @@ export function ManageStaff(props: ManageStaffProps): JSX.Element {
 
   const member = staff.find(({ id }) => memberAddress(id) === address);
   if (member !== undefined) {
-    async function save(change: Promise<SaveStaffResult>): Promise<boolean> {
+    async function save(saving: Promise<SaveStaffResult>): Promise<boolean> {
       onSaving(true);
-      const result = await change;
+      const result = await saving;
       onSaving(false);
       if (result.outcome === "saved") live.showSavedPerson(result.person);
       else void live.update();
@@ -89,10 +91,21 @@ export function ManageStaff(props: ManageStaffProps): JSX.Element {
           isLastOwner={isLastOwner(member, staff)}
           isSelf={member.id === owner.id}
           jobAddress={jobAddress}
+          mechanics={queue.data?.mechanics}
           isSaving={isSaving}
           onNewPin={(pin) => save(setPin(member.id, pin, owner.id))}
           onStopAccess={() => save(endAccess(member.id, "stop", owner.id))}
           onRemove={() => save(endAccess(member.id, "remove", owner.id))}
+          onMoveJob={async (job, mechanicId) => {
+            onSaving(true);
+            const { outcome } = await change.changeMechanic(job, mechanicId);
+            onSaving(false);
+            // After the last job of a removed person, the removal is complete.
+            const jobsToMove = member.jobsToMove.filter(({ id }) => id !== job.id);
+            if (outcome === "changed") live.showSavedPerson({ ...member, jobsToMove });
+            else void live.update();
+            return outcome !== "mechanic_unavailable";
+          }}
         />
       </>
     );

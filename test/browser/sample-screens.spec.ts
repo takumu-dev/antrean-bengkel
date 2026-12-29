@@ -428,6 +428,38 @@ test("the removal of a mechanic is complete when the front desk moved all jobs",
   await expect(page.getByRole("link", { name: /^Joko/ })).toBeHidden();
 });
 
+test("the owner moves the motorcycles of a removed mechanic on the page of this person", async ({
+  page,
+}) => {
+  await signInAs(page, "Pemilik");
+  await page.getByRole("link", { name: "Karyawan" }).click();
+  await page.getByRole("link", { name: /^Joko/ }).click();
+  await page.getByRole("button", { name: "Hapus karyawan" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Ya, hapus" }).click();
+
+  // One motorcycle is in repair, and two wait.
+  await expect(page.getByLabel("Pindahkan ke")).toHaveCount(3);
+  for (const [left, mechanic] of [
+    [2, "Agus"],
+    [1, "Siapa saja"],
+    [0, "Rian"],
+  ] as const) {
+    await page.getByLabel("Pindahkan ke").first().selectOption(mechanic);
+    await page.getByRole("button", { name: "Pindahkan" }).first().click();
+    await expect(page.getByLabel("Pindahkan ke")).toHaveCount(left);
+  }
+
+  await expect(heading(page, "Karyawan")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Joko/ })).toBeHidden();
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await expect(job(page, "AB 4471 ZU")).toContainText("Mekanik: Agus");
+  await expect(job(page, "B 4982 TUX")).not.toContainText("Untuk");
+  await expect(job(page, "B 5739 UZH")).toContainText("Untuk Rian");
+  await job(page, "B 5739 UZH").click();
+  await expect(page.getByRole("listitem").last()).toContainText("Mekanik yang diminta: Rian");
+  await expect(page.getByRole("listitem").last()).toContainText("Wulan");
+});
+
 test("on the TV, the widest plates do not touch their status", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signInAs(page, "Meja depan");

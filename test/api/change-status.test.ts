@@ -114,7 +114,7 @@ test("a job goes from the queue to collected, and its history says who, what and
       { change: "in_repair", staffName: "Agus", time: "2026-12-28T03:00:00.000Z" },
       { change: "ready", staffName: "Agus", time: "2026-12-28T03:30:00.000Z" },
       { change: "collected", staffName: "Dewi", time: "2026-12-28T04:00:00.000Z" },
-    ],
+    ].map((event) => ({ ...event, mechanicName: null })),
   };
   expect(await response.json()).toEqual(job);
   expect(await (await fetchJob(1)).json()).toEqual(job);

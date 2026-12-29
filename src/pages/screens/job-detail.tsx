@@ -3,9 +3,11 @@ import { useEffect, useState } from "preact/hooks";
 import { isOpenState, type StatusChange } from "../../shared/job.ts";
 import { formatPlate } from "../../shared/plate.ts";
 import { numberInFront, type Place } from "../../shared/queue-rules.ts";
+import type { StaffName } from "../../shared/staff.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 import type { Job, JobEvent } from "./job.ts";
+import { MoveJob, type MoveJobTo } from "./move-job.tsx";
 import { Question, StatusWord } from "./parts.tsx";
 import { formatTime } from "./shop-time.ts";
 import { StatusButtons, type ChangeStatus } from "./status-buttons.tsx";
@@ -22,8 +24,16 @@ interface JobDetailProps {
   /** The page saves a change. */
   readonly isSaving?: boolean;
   readonly onChangeStatus: ChangeStatus;
+  /** `undefined` if this person cannot give the job to a different mechanic. */
+  readonly move?: MoveProps | undefined;
   /** What only the front desk can do. */
   readonly frontDesk?: FrontDeskProps | undefined;
+}
+
+interface MoveProps {
+  /** The mechanics who can get a job. */
+  readonly mechanics: readonly StaffName[];
+  readonly onMove: MoveJobTo;
 }
 
 interface FrontDeskProps {
@@ -36,7 +46,7 @@ interface FrontDeskProps {
 }
 
 export function JobDetail(props: JobDetailProps): JSX.Element {
-  const { job, jobs, changes, isSaving = false, onChangeStatus, frontDesk } = props;
+  const { job, jobs, changes, isSaving = false, onChangeStatus, move, frontDesk } = props;
   const [asks, setAsks] = useState(false);
   const plate = formatPlate(job.plate);
   const inFront = jobs === undefined ? null : numberInFront(job, jobs);
@@ -76,6 +86,7 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         <dt>{text.job.repairMechanic}</dt>
         <dd>{job.repairMechanic?.name ?? text.job.nobodyYet}</dd>
       </dl>
+      {move !== undefined && <MoveJob job={job} isSaving={isSaving} {...move} />}
 
       {frontDesk !== undefined && isOpenState(job.status) && (
         <>
@@ -130,9 +141,15 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
   );
 }
 
-function describe({ change }: JobEvent): string {
+function describe({ change, mechanicName }: JobEvent): string {
   if (change === "added") return text.job.added;
   if (change === "corrected") return text.job.corrected;
   if (change === "ready_undone") return text.job.readyUndone;
+  if (change === "named_mechanic_changed") {
+    return `${text.job.namedMechanic}: ${mechanicName ?? text.jobForm.anyMechanic}`;
+  }
+  if (change === "repair_mechanic_changed") {
+    return `${text.job.repairMechanic}: ${mechanicName ?? text.job.nobodyYet}`;
+  }
   return text.status[change];
 }

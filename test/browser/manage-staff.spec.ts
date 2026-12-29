@@ -1,76 +1,23 @@
-import { expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { isQueueJob, isStaffRecord, readJob } from "../../src/pages/api.ts";
-import type { QueueJob } from "../../src/shared/job.ts";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { formatPlate } from "../../src/shared/plate.ts";
 import type { StaffRecord } from "../../src/shared/staff-record.ts";
-import type { StaffRole } from "../../src/shared/staff.ts";
 import { findProblems } from "./find-problems.ts";
-import { newPhone, samplePin, signIn, test as base } from "./phone.ts";
+import {
+  addJob,
+  addPerson,
+  makeReady,
+  newName,
+  newPhone,
+  samplePin,
+  signIn,
+  takeJob,
+  test,
+} from "./phone.ts";
 import { stopTime, tap } from "./tap.ts";
 
 const newPin = "482915";
 const listTitle = "Motor yang masih perlu mekanik lain";
 const notComplete = "Penghapusan selesai setelah semua motor dipindahkan.";
-
-/** `phoneOfWulan` can make each change of the staff. */
-const test = base.extend<{ readonly phoneOfWulan: APIRequestContext }>({
-  phoneOfWulan: async ({ baseURL }, use) => {
-    const phone = await newPhone("Wulan", baseURL);
-    await use(phone);
-    await phone.dispose();
-  },
-});
-
-// All tests use one database. Each test has its own people, so that the sample people keep their
-// access for the other tests.
-function newName(): string {
-  return `Orang ${crypto.randomUUID().slice(0, 8)}`;
-}
-
-async function addPerson(
-  phone: APIRequestContext,
-  roles: readonly StaffRole[] = ["mechanic"],
-): Promise<StaffRecord> {
-  const response = await phone.post("/api/staff", {
-    data: { name: newName(), roles, pin: samplePin, requestNumber: crypto.randomUUID() },
-  });
-  expect(response.status()).toBe(201);
-  const person: unknown = await response.json();
-  if (!isStaffRecord(person)) throw new Error("The answer is not a staff member");
-  return person;
-}
-
-/** Takes the oldest waiting job. */
-async function takeJob(phone: APIRequestContext): Promise<QueueJob> {
-  const response = await phone.post("/api/jobs/take-next", {
-    data: { requestNumber: crypto.randomUUID(), acceptsOneMore: true },
-  });
-  expect(response.status()).toBe(200);
-  const job: unknown = await response.json();
-  if (!isQueueJob(job)) throw new Error("The answer is not a motorcycle");
-  return job;
-}
-
-async function addJob(phone: APIRequestContext, plate: string): Promise<void> {
-  const response = await phone.post("/api/jobs", {
-    data: {
-      plate,
-      customerName: "Bu Tuti",
-      problem: "Ganti oli",
-      requestNumber: crypto.randomUUID(),
-    },
-  });
-  expect(response.status()).toBe(201);
-}
-
-async function makeReady(phone: APIRequestContext, jobId: number): Promise<void> {
-  const address = `/api/jobs/${jobId.toString()}`;
-  const version = readJob(await (await phone.get(address)).json())?.version;
-  const response = await phone.post(`${address}/changes`, {
-    data: { requestNumber: crypto.randomUUID(), change: "ready", version },
-  });
-  expect(response.status()).toBe(200);
-}
 
 /** A second phone with the app, on which this person is signed in. */
 async function openPhone(browser: Browser, name: string, baseURL?: string): Promise<Page> {

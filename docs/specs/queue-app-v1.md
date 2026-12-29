@@ -39,7 +39,7 @@ All screens are in Indonesian. The time zone is `Asia/Jakarta` (UTC+7, no summer
 | TV address      | A private address that shows the TV page.                                                                                           |
 | Job history     | The list of changes to a job: who, what and when.                                                                                   |
 
-"Named mechanic" and "repair mechanic" are two different fields. The queue rule uses the first one. The report uses the second one. With one field, a correction from "in repair" to "waiting" would lose the mechanic that the customer asked for.
+"Named mechanic" and "repair mechanic" are two different fields. The queue rule uses the first one. The report uses the second one. With one field, a correction from "in repair" to "waiting" would lose the mechanic that the customer asked for. See [the decision](../adr/0005-two-fields-for-the-mechanic.md).
 
 ## 4. Users and roles
 
@@ -133,7 +133,7 @@ These statements must always be true:
 
 - "Take next" never starts a job with a number in front that is more than 0.
 - A new job never changes the number of an earlier job.
-- The number of a job goes up only after a correction by the front desk, or a change of a named mechanic.
+- The number of a job goes up only after a correction by the front desk, or a change of a named mechanic. One change of a named mechanic changes the number of each other job by one or not at all, and it never changes the number of an earlier job.
 - Only waiting jobs have a number in front.
 
 **Rejected rule:** a mechanic first takes all jobs with their own name. With that rule, a later customer can start before a customer who sees 0.
@@ -154,6 +154,7 @@ These statements must always be true:
 - The server removes spaces and other signs from the plate and changes it to capital letters, for example `d 1234-abc` becomes `D1234ABC`. The screens show `D 1234 ABC`.
 - A plate has 2 to 12 letters and digits. If it does not have the usual Indonesian shape, the app shows a note, but it accepts the plate. New motorcycles can have a temporary number.
 - If the plate already has an open job, the app shows that job and asks if the front desk wants to continue. It does not block. The server makes this check, because the list on a phone can be some seconds old.
+- The front desk can select a named mechanic. The first option is "Siapa saja" (no named mechanic). The list has only the available mechanics: those who are active and can sign in. If the owner stops or removes the selected mechanic before the front desk saves the job, the form keeps the name, and the server refuses it: "Mekanik ini tidak bisa dipilih lagi. Pilih mekanik lain." The form never changes to "Siapa saja" without a word.
 - After the job is saved, the laptop shows the QR code of the customer link.
 
 ### 5.5 Changes that must not get lost or happen two times
@@ -173,7 +174,7 @@ For one selected day in `Asia/Jakarta`, the report shows:
 - **Collected:** jobs with status collected and a closing time on that day.
 - **Repairs for each mechanic:** the repairs done, divided by repair mechanic. The sum is equal to "repairs done".
 
-A job counts one time, on the last day on which it reached ready. If the front desk corrects a job from ready to an earlier status, or the repair mechanic undoes "ready", the job does not count until it is ready again. The report of the earlier day goes down by one. The report shows a removed staff member with their name.
+A job counts one time, on the last day on which it reached ready, and only for the repair mechanic at that time. If one mechanic starts a repair and another one completes it after a removal, it counts for the second one. If the front desk corrects a job from ready to an earlier status, or the repair mechanic undoes "ready", the job does not count until it is ready again. The report of the earlier day goes down by one. The report shows a removed staff member with their name.
 
 ### 5.7 Old jobs
 
@@ -207,6 +208,9 @@ A job counts one time, on the last day on which it reached ready. If the front d
 - **Remove.** The app asks "Are you sure?" first. Then the access stops immediately, in the same way as "stop sign-in", and the name leaves all lists of active staff. The app shows the jobs that still need this mechanic: waiting jobs with their name, and jobs in repair or waiting for parts. The removal is complete when no such job is left. The owner cannot undo a removal, but can add the person again. Old jobs and reports keep the name.
 - **A removal that is not complete.** The staff page shows it under its own title, above the active staff, until it is complete. The app does not save this state. It finds the jobs again at each request, so the removal is also not complete if a ready job goes back to repair.
 - **Jobs of a stopped or removed mechanic.** The owner sees these jobs on the page of that person. The owner and the front desk also see a notice on the queue screen. They give each waiting job to another mechanic or to "Siapa saja" (no named mechanic). The job keeps its place in the queue order. A job in repair or waiting for parts keeps its status and needs another repair mechanic. A ready job keeps its mechanic, because the repair is done. The jobs of a stopped mechanic can also stay until the mechanic gets a new PIN.
+- **Move a job.** Below each of these jobs, the owner selects a person at "Pindahkan ke" and presses "Pindahkan". The same form is on the page of the job, for the front desk and the owner. There it also gives a name to a waiting job, or removes the name. The list has only the available mechanics, without the mechanic that the job already has. "Siapa saja" is in the list only for a waiting job that has a name. When the last job of a removed person is moved, the removal is complete, without one more tap.
+- **What the server refuses.** A job never goes to a stopped or removed person, also not from a page that was open before. The page then says "Mekanik ini tidak bisa dipilih lagi. Pilih mekanik lain." If another person changed the job first, or if its mechanic can sign in again, nothing is saved. The page then shows the new data and says "Perubahan untuk B 1234 XYZ tidak tersimpan, karena datanya baru saja berubah. Periksa lagi di antrean." A job in repair or waiting for parts changes its mechanic in this way only while that mechanic is stopped or removed. For a different reason, the front desk makes a correction. A mechanic cannot change the mechanic of a job.
+- **The history of the job** shows each change of the mechanic, with the new name, the time, and the person who made it: "Mekanik yang diminta: Joko" or "Dikerjakan oleh: Joko".
 - The last owner cannot be removed. For the last owner, "stop sign-in" is not available. They set a new PIN, which ends all other sign-ins. An owner whose sign-in is stopped does not count, so the shop always has one owner who can sign in.
 - **Lost answers.** If the answer to a new person is lost and the owner changes the form, the app adds no second person. It says that the person is already saved with the first text ("Karyawan ini sudah tersimpan dengan data yang Anda kirim pertama kali. Periksa lagi datanya."), and gives a link to the page of that person. If the answer to a new PIN is lost, the app says that the new PIN is possibly saved, because the old one then does not work any more.
 - If the sign-in of an owner ends while the server does their change, the server changes nothing.
@@ -246,12 +250,12 @@ A job counts one time, on the last day on which it reached ready. If the front d
 | Queue    | Antrean           | Staff             | Open jobs in groups by status, with the customer name. Waiting jobs in queue order with the number in front |
 | My work  | Pekerjaan saya    | Mechanic          | The button "take next", and the jobs of this mechanic                                                       |
 | Add      | Tambah motor      | Front desk        | Plate, name, problem, named mechanic (optional)                                                             |
-| Job      | Detail motor      | Staff             | Data, status buttons, job history. Front desk: correct, cancel, QR code                                     |
+| Job      | Detail motor      | Staff             | Data, status buttons, job history. Front desk: change the mechanic, correct, cancel, QR code                |
 | TV       | (no title)        | Waiting room      | Plate and status                                                                                            |
 | Customer | Status motor Anda | Customer          | Plate, status, number in front                                                                              |
 | Report   | Laporan harian    | Owner             | Numbers of one day, buttons for the day before and after                                                    |
 | Search   | Cari motor        | Owner, front desk | Plate search                                                                                                |
-| Staff    | Karyawan          | Owner             | Staff, roles, new PIN, stop sign-in, remove, TV address                                                     |
+| Staff    | Karyawan          | Owner             | Staff, roles, new PIN, stop sign-in, remove, move jobs, TV address                                          |
 
 Status words:
 
@@ -326,7 +330,7 @@ The queue rule for "take next" also exists as one SQL statement, because two mec
 | `sign_in_failure` | key (keyed hash of the name or of the internet address), count, time of the first try, end of the lock                                                                                       |
 | `setup_code`      | code hash, end time, used time                                                                                                                                                               |
 | `job`             | id (gives the queue order), plate, customer name (can be empty after deletion), problem, status, named mechanic, repair mechanic, created time, ready time, closing time, link code, version |
-| `job_event`       | id, job id, staff id, time, type of change, version of the job after the change, request number (unique)                                                                                     |
+| `job_event`       | id, job id, staff id, time, type of change, new mechanic (for a new job and a change of the mechanic), version of the job after the change, request number (unique)                          |
 | `setting`         | TV code                                                                                                                                                                                      |
 
 - All times are stored in UTC. Only the screens and the report use `Asia/Jakarta`.
@@ -376,6 +380,8 @@ Necessary cases that are easy to miss:
 - Two owners who stop each other at the same time.
 - The same "add" request two times.
 - A stopped staff member who sends a change from an open page.
+- A job that goes to a mechanic at the same moment as the owner removes this mechanic.
+- A change of the named mechanic at the same time as "take next".
 - A repair that is ready at 23:59 and at 00:01 in `Asia/Jakarta`.
 - A job that is ready, goes back to repair, and is ready again on the next day.
 - An "undo" of ready on the next day, and a new "ready" after it: the job counts one time, on the day of the new "ready".

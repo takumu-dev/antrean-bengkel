@@ -354,6 +354,15 @@ input.plate {
   margin: 0.25rem 0 0;
 }
 
+/* It belongs to the card above it, and not to the next one. */
+.move-job {
+  margin: 0 0 1.75rem;
+}
+
+.move-job > .field {
+  margin: 0.5rem 0;
+}
+
 .hint {
   color: #4b5563;
 }

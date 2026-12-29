@@ -45,6 +45,9 @@ because the customer asked for them. A job can have no named mechanic.
 **Repair mechanic**: The mechanic who does the repair. The job gets this name
 when a mechanic takes it. This is not always the named mechanic.
 
+**Available mechanic**: An active mechanic who can sign in. Only an available
+mechanic can get a job.
+
 **Job to move**: A job that needs another mechanic, because its mechanic is
 stopped or removed. This is a waiting job with that named mechanic, or a job in
 repair or waiting for parts with that repair mechanic.

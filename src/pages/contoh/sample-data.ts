@@ -151,6 +151,7 @@ function sampleJob(
       change,
       time: new Date(`${time}:00+07:00`),
       staffName: isFrontDesk ? dewi.name : (repairMechanic?.name ?? ""),
+      mechanicName: null,
     };
   });
   const lastChange = changes.at(-1)?.[0] ?? "added";

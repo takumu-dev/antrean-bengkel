@@ -1,6 +1,7 @@
 import {
   isStatusChange,
   maxLength,
+  type MechanicChangeRequest,
   type NewJob,
   type StatusChangeRequest,
   type TakeNextRequest,
@@ -31,10 +32,19 @@ import {
   type SetupResult,
   type SignInResult,
 } from "./access.ts";
-import { addJob, changeJob, findJob, listOpenJobs, takeNext } from "./jobs.ts";
+import {
+  addJob,
+  changeMechanic,
+  changeStatus,
+  findJob,
+  listOpenJobs,
+  takeNext,
+  type ChangeJobResult,
+} from "./jobs.ts";
 import {
   addStaff,
   findJobsToMove,
+  listMechanics,
   listStaff,
   removeStaff,
   setPin,
@@ -86,11 +96,13 @@ async function answerStaff(
   phone: Phone,
 ): Promise<Response> {
   const { pathname } = new URL(request.url);
-  const [, jobId, isChange] = /^\/api\/jobs\/(\d{1,15})(\/changes)?$/.exec(pathname) ?? [];
+  const [, jobId, jobChange] =
+    /^\/api\/jobs\/(\d{1,15})(?:\/(changes|mechanic))?$/.exec(pathname) ?? [];
   if (jobId !== undefined) {
-    if (isChange !== undefined) {
-      if (request.method === "POST") return answerStatusChange(request, env, sender, Number(jobId));
-      return methodNotAllowed("POST");
+    if (jobChange !== undefined) {
+      if (request.method !== "POST") return methodNotAllowed("POST");
+      const answerChange = jobChange === "changes" ? answerStatusChange : answerMechanicChange;
+      return answerChange(request, env, sender, Number(jobId));
     }
     if (request.method === "GET") return answerJob(env, Number(jobId));
     return methodNotAllowed("GET");
@@ -194,10 +206,13 @@ function readPhone(request: Request): Phone {
 
 async function answerQueue(env: Env, sender: StaffMember): Promise<Response> {
   const jobs = await listOpenJobs(env.DB);
-  // Only the front desk can give a job to another mechanic. A mechanic does not get this list.
+  // Only the front desk can give a job to another mechanic. A mechanic does not get these lists.
   if (!isFrontDesk(sender)) return Response.json({ jobs });
-  const jobsToMove = await findJobsToMove(env.DB, jobs);
-  return Response.json({ jobs, jobIdsToMove: jobsToMove.map(({ id }) => id) });
+  const [jobsToMove, mechanics] = await Promise.all([
+    findJobsToMove(env.DB, jobs),
+    listMechanics(env.DB),
+  ]);
+  return Response.json({ jobs, jobIdsToMove: jobsToMove.map(({ id }) => id), mechanics });
 }
 
 async function answerNewStaffMember(request: Request, env: Env, phone: Phone): Promise<Response> {
@@ -247,10 +262,10 @@ async function answerNewJob(request: Request, env: Env, sender: StaffMember): Pr
   const input = await readNewJob(request);
   if (input === undefined) return failure(400, "wrong_data");
 
-  const { outcome, job } = await addJob(env.DB, input, sender.id, new Date());
-  return outcome === "saved"
-    ? Response.json(job, { status: 201 })
-    : Response.json({ error: outcome, job }, { status: 409 });
+  const result = await addJob(env.DB, input, sender.id, new Date());
+  if (result.outcome === "saved") return Response.json(result.job, { status: 201 });
+  const { outcome: error, ...data } = result;
+  return Response.json({ error, ...data }, { status: 409 });
 }
 
 async function answerTakeNext(request: Request, env: Env, sender: StaffMember): Promise<Response> {
@@ -278,7 +293,26 @@ async function answerStatusChange(
   const input = await readStatusChangeRequest(request);
   if (input === undefined) return failure(400, "wrong_data");
 
-  const result = await changeJob(env.DB, jobId, input, sender, new Date());
+  return answerJobChange(await changeStatus(env.DB, jobId, input, sender, new Date()));
+}
+
+async function answerMechanicChange(
+  request: Request,
+  env: Env,
+  sender: StaffMember,
+  jobId: number,
+): Promise<Response> {
+  if (!isFrontDesk(sender)) return failure(403, "not_permitted");
+  const input = await readMechanicChangeRequest(request);
+  if (input === undefined) return failure(400, "wrong_data");
+
+  const result = await changeMechanic(env.DB, jobId, input, sender, new Date());
+  return result.outcome === "mechanic_unavailable"
+    ? failure(409, result.outcome)
+    : answerJobChange(result);
+}
+
+function answerJobChange(result: ChangeJobResult): Response {
   switch (result.outcome) {
     case "changed":
       return Response.json(result.job);
@@ -367,10 +401,23 @@ async function readStatusChangeRequest(request: Request): Promise<StatusChangeRe
   if (body === undefined) return undefined;
   const requestNumber = readText(body, "requestNumber");
   const change = readText(body, "change");
-  const version: unknown = "version" in body ? body.version : undefined;
+  const version = readWholeNumber(body, "version");
   if (!isRequestNumber(requestNumber) || !isStatusChange(change)) return undefined;
-  if (typeof version !== "number" || !Number.isSafeInteger(version)) return undefined;
+  if (typeof version !== "number") return undefined;
   return { requestNumber, change, version, acceptsOneMore: isTrue(body, "acceptsOneMore") };
+}
+
+/** Returns `undefined` if a value is missing or wrong. */
+async function readMechanicChangeRequest(
+  request: Request,
+): Promise<MechanicChangeRequest | undefined> {
+  const body = await readBody(request);
+  if (body === undefined) return undefined;
+  const requestNumber = readText(body, "requestNumber");
+  const version = readWholeNumber(body, "version");
+  const mechanicId = readWholeNumber(body, "mechanicId");
+  if (!isRequestNumber(requestNumber) || typeof version !== "number") return undefined;
+  return mechanicId === undefined ? undefined : { requestNumber, mechanicId, version };
 }
 
 /** Returns `undefined` if a value is missing or wrong. */
@@ -378,12 +425,15 @@ async function readNewJob(request: Request): Promise<NewJob | undefined> {
   const body = await readBody(request);
   if (body === undefined) return undefined;
   const earlierRequestNumbers = readEarlierRequestNumbers(body);
-  if (earlierRequestNumbers === undefined) return undefined;
+  const namedMechanicId =
+    "namedMechanicId" in body ? readWholeNumber(body, "namedMechanicId") : null;
+  if (earlierRequestNumbers === undefined || namedMechanicId === undefined) return undefined;
 
   const input = {
     plate: normalizePlate(readText(body, "plate")),
     customerName: readText(body, "customerName"),
     problem: readText(body, "problem"),
+    namedMechanicId,
     requestNumber: readText(body, "requestNumber"),
     earlierRequestNumbers,
     acceptsSecondJob: isTrue(body, "acceptsSecondJob"),
@@ -408,6 +458,14 @@ function readEarlierRequestNumbers(body: object): readonly string[] | undefined 
 
 function isTrue(body: object, name: string): boolean {
   return Object.entries(body).some(([key, value]) => key === name && value === true);
+}
+
+/** `null` stays `null`. Returns `undefined` if the value is missing or not a whole number. */
+function readWholeNumber(body: object, name: string): number | null | undefined {
+  const value: unknown = Object.entries(body).find(([key]) => key === name)?.[1];
+  return value === null || (typeof value === "number" && Number.isSafeInteger(value))
+    ? value
+    : undefined;
 }
 
 /** The text without spaces at its ends, or an empty text if there is none. */

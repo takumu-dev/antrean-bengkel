@@ -1,5 +1,5 @@
 import { isOpenState, type JobState, type StatusChange } from "../../shared/job.ts";
-import { jobsToTake, needsMechanic } from "../../shared/queue-rules.ts";
+import { jobsToTake, neededMechanic, needsMechanic } from "../../shared/queue-rules.ts";
 import { isRemovalComplete, type StaffRecord } from "../../shared/staff-record.ts";
 import type { StaffName } from "../../shared/staff.ts";
 import { statusAfter } from "../../shared/status-rules.ts";
@@ -84,6 +84,23 @@ export function makeChange(
   }));
 }
 
+/** `mechanic` is `null` for "Siapa saja". */
+export function changeMechanic(
+  shop: SampleShop,
+  jobId: number,
+  mechanic: StaffName | null,
+  staffName: string,
+): SampleShop {
+  return changeJob(shop, jobId, (job) => {
+    const needed = neededMechanic(job.status);
+    if (needed === undefined) return job;
+    const change =
+      needed === "namedMechanic" ? "named_mechanic_changed" : "repair_mechanic_changed";
+    const newEvent = { ...event(change, staffName), mechanicName: mechanic?.name ?? null };
+    return { ...job, [needed]: mechanic, history: [...job.history, newEvent] };
+  });
+}
+
 export function correctJob(
   shop: SampleShop,
   jobId: number,
@@ -120,7 +137,7 @@ function readyTimeAfter(job: Job, status: JobState): Date | null {
 }
 
 function event(change: JobEvent["change"], staffName: string): JobEvent {
-  return { change, staffName, time: sampleNow };
+  return { change, staffName, time: sampleNow, mechanicName: null };
 }
 
 /** Section 5.6 of the specification. */
@@ -149,7 +166,11 @@ export function staffRecordsOf({ staff, jobs }: SampleShop): readonly StaffRecor
   return staff
     .map((member) => ({
       ...member,
-      jobsToMove: member.accessStopped ? jobs.filter((job) => needsMechanic(job, member.id)) : [],
+      jobsToMove: member.accessStopped
+        ? jobs
+            .filter((job) => needsMechanic(job, member.id))
+            .map((job) => ({ ...job, version: job.history.length }))
+        : [],
     }))
     .filter((person) => !isRemovalComplete(person));
 }

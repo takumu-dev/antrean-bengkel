@@ -34,11 +34,20 @@ export function isStatusChange(value: unknown): value is StatusChange {
   return statusChanges.some((change) => change === value);
 }
 
+const otherChanges = [
+  "added",
+  "corrected",
+  "named_mechanic_changed",
+  "repair_mechanic_changed",
+] as const;
+
 /** What the history of a job can show: a new state, or a different change. */
-export type HistoryChange = JobState | StatusChange | "added" | "corrected";
+export type HistoryChange = JobState | StatusChange | (typeof otherChanges)[number];
 
 export function isHistoryChange(value: unknown): value is HistoryChange {
-  return isJobState(value) || isStatusChange(value) || value === "added" || value === "corrected";
+  return (
+    isJobState(value) || isStatusChange(value) || otherChanges.some((change) => change === value)
+  );
 }
 
 /** A job, as the server gives it to the pages of the staff. */
@@ -69,6 +78,8 @@ export interface JobEvent {
   readonly time: string;
   readonly staffName: string;
   readonly change: HistoryChange;
+  /** The new mechanic after a change of the mechanic. `null` is "no named mechanic". */
+  readonly mechanicName: string | null;
 }
 
 export interface JobWithHistory extends StaffJob {
@@ -81,6 +92,7 @@ export interface NewJob {
   readonly plate: string;
   readonly customerName: string;
   readonly problem: string;
+  readonly namedMechanicId: number | null;
   /** The phone makes this number. The server does the same request one time only. */
   readonly requestNumber: string;
   /** Earlier tries of the same form with a different text. The phone does not know if they are saved. */
@@ -106,6 +118,16 @@ export interface StatusChangeRequest {
   readonly version: number;
   /** The mechanic knows that they have a different job in repair. */
   readonly acceptsOneMore: boolean;
+}
+
+/** The data of the button that gives a job to a different mechanic. */
+export interface MechanicChangeRequest {
+  /** The phone makes this number. The server does the same request one time only. */
+  readonly requestNumber: string;
+  /** `null` removes the named mechanic. Only a waiting job can be without a mechanic. */
+  readonly mechanicId: number | null;
+  /** The version of the job that the person sees. */
+  readonly version: number;
 }
 
 /** The largest number of characters that the app saves. */

@@ -17,7 +17,7 @@ import { Setup } from "./screens/setup.tsx";
 import { formatEndOfWait, formatTime } from "./screens/shop-time.ts";
 import { SignIn } from "./screens/sign-in.tsx";
 import { text } from "./text.ts";
-import { useChangeStatus, type ChangeOfStatus } from "./use-change-status.ts";
+import { useChangeJob, type ChangeOfJob } from "./use-change-job.ts";
 import { useClosedJobs } from "./use-closed-jobs.ts";
 import { useHash } from "./use-hash.ts";
 import { useJob } from "./use-job.ts";
@@ -139,7 +139,7 @@ interface SignedInAppProps {
 function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   const hash = useHash();
   const queue = useQueue();
-  const change = useChangeStatus(person, queue);
+  const change = useChangeJob(person, queue);
   const [savedPlate, setSavedPlate] = useShortTime<string>();
   /** The screen that waits for the answer to a change. */
   const [savingAddress, setSavingAddress] = useState<string>();
@@ -208,6 +208,7 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
             owner={person}
             address={address}
             queue={queue}
+            change={change}
             jobAddress={jobAddress}
             isSaving={isSaving}
             onSaving={saveOn(address)}
@@ -215,6 +216,7 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
         ) : canAdd && address === addAddress ? (
           <AddScreen
             staffId={person.id}
+            queue={queue}
             isSaving={isSaving}
             onSaving={saveOn(addAddress)}
             onSaved={(job) => {
@@ -319,7 +321,7 @@ interface MyWorkScreenProps {
   readonly person: StaffMember;
   readonly queue: LiveQueue;
   readonly take: TakeNext;
-  readonly change: ChangeOfStatus;
+  readonly change: ChangeOfJob;
   readonly isSaving: boolean;
   readonly onSaving: (isSaving: boolean) => void;
 }
@@ -357,7 +359,7 @@ interface JobScreenProps {
   readonly jobId: number;
   readonly person: StaffMember;
   readonly queue: LiveQueue;
-  readonly change: ChangeOfStatus;
+  readonly change: ChangeOfJob;
   readonly isSaving: boolean;
   readonly onSaving: (isSaving: boolean) => void;
 }
@@ -370,6 +372,9 @@ function JobScreen(props: JobScreenProps): JSX.Element {
     ignoreTaps();
   }, []);
   if (job === "unknown") return <QueueScreen queue={queue} canAdd={isFrontDesk(person)} />;
+  const canMove =
+    isFrontDesk(person) &&
+    (job?.status === "waiting" || queue.data?.jobIdsToMove.includes(jobId) === true);
   return (
     <>
       <BackButton firstAddress={queueAddress} isDisabled={isSaving} />
@@ -391,6 +396,20 @@ function JobScreen(props: JobScreenProps): JSX.Element {
             if (result.outcome === "changed" || result.outcome === "job_changed") show(result.job);
             return result.outcome === "has_job_in_repair" ? result.jobs : [];
           }}
+          move={
+            canMove && queue.data !== undefined
+              ? {
+                  mechanics: queue.data.mechanics,
+                  onMove: async (mechanicId) => {
+                    onSaving(true);
+                    const result = await change.changeMechanic(job, mechanicId);
+                    onSaving(false);
+                    if ("job" in result) show(result.job);
+                    return result.outcome !== "mechanic_unavailable";
+                  },
+                }
+              : undefined
+          }
         />
       )}
     </>
@@ -399,23 +418,29 @@ function JobScreen(props: JobScreenProps): JSX.Element {
 
 interface AddScreenProps {
   readonly staffId: number;
+  readonly queue: LiveQueue;
   readonly isSaving: boolean;
   readonly onSaving: (isSaving: boolean) => void;
   readonly onSaved: (job: QueueJob) => void;
 }
 
-function AddScreen({ staffId, isSaving, onSaving, onSaved }: AddScreenProps): JSX.Element {
+function AddScreen(props: AddScreenProps): JSX.Element {
+  const { staffId, queue, isSaving, onSaving, onSaved } = props;
   // The server saves a request with the same number one time only. If an answer is lost and the person
   // tries again with the same text, the number stays the same. A different text gets a new number, and
   // the server also gets the numbers before it. Then it can ask if an earlier try is already saved.
   const requestNumbersRef = useRef(new Map<string, string>());
 
+  // Without the list of mechanics, the form would offer "Siapa saja" only.
+  if (queue.data === undefined) return <Loading title={text.jobForm.addTitle} queue={queue} />;
   return (
     <>
       <BackButton firstAddress={queueAddress} isDisabled={isSaving} />
       <AddJob
-        onAdd={async ({ plate, customerName, problem }, acceptsSecondJob) => {
-          const content = JSON.stringify([plate, customerName, problem]);
+        mechanics={queue.data.mechanics}
+        onAdd={async ({ plate, customerName, problem, namedMechanic }, acceptsSecondJob) => {
+          const job = { plate, customerName, problem, namedMechanicId: namedMechanic?.id ?? null };
+          const content = JSON.stringify(job);
           const requestNumber = requestNumbersRef.current.get(content) ?? crypto.randomUUID();
           requestNumbersRef.current.set(content, requestNumber);
           const earlierRequestNumbers = [...requestNumbersRef.current.values()].filter(
@@ -423,18 +448,13 @@ function AddScreen({ staffId, isSaving, onSaving, onSaved }: AddScreenProps): JS
           );
           onSaving(true);
           const result = await saveNewJob(
-            {
-              plate,
-              customerName,
-              problem,
-              requestNumber,
-              earlierRequestNumbers,
-              acceptsSecondJob,
-            },
+            { ...job, requestNumber, earlierRequestNumbers, acceptsSecondJob },
             staffId,
           );
           onSaving(false);
           if (result.outcome === "saved") onSaved(result.job);
+          // The list of mechanics in the form is too old.
+          if (result.outcome === "mechanic_unavailable") void queue.update();
           return result;
         }}
       />
