@@ -23,21 +23,21 @@ All screens are in Indonesian. The time zone is `Asia/Jakarta` (UTC+7, no summer
 
 ## 3. Glossary
 
-| Word            | Meaning                                                                                                                             |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Job             | One visit of one motorcycle to the shop. The same plate can have many jobs over time.                                               |
-| Status          | One of the five states of a job: waiting, in repair, waiting for parts, ready, collected.                                           |
-| Cancelled       | The end of a job that the shop does not complete. It is not one of the five statuses.                                               |
-| Open job        | A job that is not collected and not cancelled.                                                                                      |
-| Closed job      | A job that is collected or cancelled.                                                                                               |
-| Named mechanic  | The mechanic that the front desk gives a job to, for example because the customer asked for them. A job can have no named mechanic. |
-| Repair mechanic | The mechanic who does the repair. The job gets this name when a mechanic takes it.                                                  |
-| Queue order     | The order in which the server saved the jobs. The clock of a phone has no effect.                                                   |
-| Number in front | The number of waiting jobs that must start before this job. See section 5.2.                                                        |
-| Completed job   | A job that is ready or collected. See section 5.6.                                                                                  |
-| Customer link   | A private address that shows one job.                                                                                               |
-| TV address      | A private address that shows the TV page.                                                                                           |
-| Job history     | The list of changes to a job: who, what and when.                                                                                   |
+| Word            | Meaning                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Job             | One visit of one motorcycle to the shop. The same plate can have many jobs over time.                                                    |
+| Status          | One of the five states of a job: waiting, in repair, waiting for parts, ready, collected.                                                |
+| Cancelled       | The end of a job that the shop does not complete. It is not one of the five statuses. The front desk can return the job on the same day. |
+| Open job        | A job that is not collected and not cancelled.                                                                                           |
+| Closed job      | A job that is collected or cancelled.                                                                                                    |
+| Named mechanic  | The mechanic that the front desk gives a job to, for example because the customer asked for them. A job can have no named mechanic.      |
+| Repair mechanic | The mechanic who does the repair. The job gets this name when a mechanic takes it.                                                       |
+| Queue order     | The order in which the server saved the jobs. The clock of a phone has no effect.                                                        |
+| Number in front | The number of waiting jobs that must start before this job. See section 5.2.                                                             |
+| Completed job   | A job that is ready or collected. See section 5.6.                                                                                       |
+| Customer link   | A private address that shows one job.                                                                                                    |
+| TV address      | A private address that shows the TV page.                                                                                                |
+| Job history     | The list of changes to a job: who, what and when.                                                                                        |
 
 "Named mechanic" and "repair mechanic" are two different fields. The queue rule uses the first one. The report uses the second one. With one field, a correction from "in repair" to "waiting" would lose the mechanic that the customer asked for. See [the decision](../adr/0005-two-fields-for-the-mechanic.md).
 
@@ -46,7 +46,7 @@ All screens are in Indonesian. The time zone is `Asia/Jakarta` (UTC+7, no summer
 | Role       | Can do                                                                                                                                                |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owner      | All that the front desk can do. Also: read the daily report, manage staff, stop a sign-in, make a new TV address.                                     |
-| Front desk | Add, correct and cancel a job. Give a job to a named mechanic. Mark a job as collected. Show the QR code. Search old jobs.                            |
+| Front desk | Add, correct, cancel and return a job. Give a job to a named mechanic. Mark a job as collected. Show the QR code. Search old jobs.                    |
 | Mechanic   | See the queue. Take the next job. Change the status of a job of which they are the repair mechanic. Undo "ready" on such a job until it is collected. |
 | TV         | Read plate numbers and statuses. No sign-in.                                                                                                          |
 | Customer   | Read one job through the customer link. No sign-in.                                                                                                   |
@@ -80,6 +80,7 @@ One staff member can have more than one role. The server checks the role at each
                         WAITING FOR PARTS
 
   Front desk: each open job -> CANCELLED
+  Front desk, same day only: CANCELLED -> the status before the cancellation
   Repair mechanic, with "undo": READY -> IN REPAIR
 ```
 
@@ -102,10 +103,23 @@ Corrections by the front desk:
 - In repair, waiting for parts and ready each need a repair mechanic. If the job has none, the app asks for the name.
 - A correction to waiting removes the repair mechanic. The named mechanic and the place in the queue order stay the same.
 - A correction from ready to an earlier status removes the ready time.
-- The front desk can correct collected to ready for 24 hours. The ready time stays the same. After 24 hours, the job is final.
-- A cancelled job is final. The front desk adds the motorcycle again if necessary.
+- If the front desk corrects a ready job to in repair or waiting for parts and its repair mechanic was removed, the app asks for another repair mechanic. If a correction to waiting finds that the named mechanic was removed, the app asks for another one or "Siapa saja".
+- The front desk can correct collected to ready for 24 hours. The ready time stays the same. If the plate has another open job, the app asks first, as for the return of a cancelled job. After 24 hours, the job is final.
+- The front desk can return a cancelled job until the end of the day of the cancellation in `Asia/Jakarta`. After that, the job is final, and the front desk adds the motorcycle again if necessary.
 - The front desk can correct the plate number, the customer name, the problem and the named mechanic of an open job.
 - The front desk can change the repair mechanic of an open job, for example when a mechanic goes home.
+- The form shows the current mechanics of the job, also when their sign-in is stopped or they are removed. The job can keep them, except in the cases of the rule above. A new mechanic must be an available mechanic.
+- The form keeps the data that it had when it opened. If another person changes the job before the front desk saves the form, the server refuses the correction, and the page of the job shows the new data.
+
+Rules for the return of a cancelled job:
+
+- The job gets the status that it had before the cancellation. The named mechanic, the repair mechanic, the ready time and the place in the queue order stay the same. The closing time is removed.
+- If the repair mechanic has another job in repair, both jobs stay in repair. The app does not ask.
+- If the job needs a mechanic who was removed after the cancellation, the app asks for another one. For a waiting job, "Siapa saja" (no named mechanic) is also possible.
+- If the plate has another open job, the app shows that job and asks if the front desk wants to continue. It does not block. This is the same rule as in section 5.4.
+- The front desk can cancel the job again. The time limit then starts again.
+- The job history shows who cancelled the job, who returned it, and when.
+- The server checks the time limit with its own clock. A request at 00:00 or later is refused, also from a page that was open before. The page then says "Motor ini tidak bisa dikembalikan lagi. Tambahkan motor ini sekali lagi." It also says this if the time ends while the page is open.
 
 ### 5.2 Queue rule and number in front
 
@@ -133,7 +147,7 @@ These statements must always be true:
 
 - "Take next" never starts a job with a number in front that is more than 0.
 - A new job never changes the number of an earlier job.
-- The number of a job goes up only after a correction by the front desk, or a change of a named mechanic. One change of a named mechanic changes the number of each other job by one or not at all, and it never changes the number of an earlier job.
+- The number of a job goes up only after a correction by the front desk, a change of a named mechanic, or the return of a cancelled job. One change of a named mechanic changes the number of each other job by one or not at all, and it never changes the number of an earlier job.
 - Only waiting jobs have a number in front.
 
 **Rejected rule:** a mechanic first takes all jobs with their own name. With that rule, a later customer can start before a customer who sees 0.
@@ -176,12 +190,15 @@ For one selected day in `Asia/Jakarta`, the report shows:
 
 A job counts one time, on the last day on which it reached ready, and only for the repair mechanic at that time. If one mechanic starts a repair and another one completes it after a removal, it counts for the second one. If the front desk corrects a job from ready to an earlier status, or the repair mechanic undoes "ready", the job does not count until it is ready again. The report of the earlier day goes down by one. The report shows a removed staff member with their name.
 
+If the front desk cancels a job that is ready, the job does not count. If it returns the job, the job counts again on the day on which it reached ready. The report of an earlier day can thus go down and up again.
+
 ### 5.7 Old jobs
 
 - The owner and the front desk search by plate number, or by a part of it with 3 or more characters. The newest job is first. Mechanics cannot search. Only the owner can read the daily report.
 - The result shows the dates, the status, the problem, the mechanic, the customer name and the job history.
 - The app keeps all jobs. One year after the closing time, a daily task deletes the customer name. The search then shows that the name is deleted.
 - The job history never contains a customer name. When the front desk corrects a name, the history says only that the name changed. If it kept the old value, the deletion would not be complete.
+- When the front desk corrects a plate number, the history shows the old and the new number.
 - The daily task runs at 01:00 WIB (18:00 UTC). If a run fails, the next run deletes all names that are due.
 
 ## 6. Access
@@ -206,7 +223,7 @@ A job counts one time, on the last day on which it reached ready, and only for t
 - **Stop sign-in.** The app asks "Are you sure?" first. Then all sign-ins of that person end and the PIN does not work any more. The next request from each of their phones fails. A list that is on the screen goes away at the next update, in about 10 seconds.
 - **Set a new PIN.** This also ends all sign-ins of that person. A person whose sign-in is stopped gets the access back. An owner who sets their own PIN stays signed in on the phone that they use.
 - **Remove.** The app asks "Are you sure?" first. Then the access stops immediately, in the same way as "stop sign-in", and the name leaves all lists of active staff. The app shows the jobs that still need this mechanic: waiting jobs with their name, and jobs in repair or waiting for parts. The removal is complete when no such job is left. The owner cannot undo a removal, but can add the person again. Old jobs and reports keep the name.
-- **A removal that is not complete.** The staff page shows it under its own title, above the active staff, until it is complete. The app does not save this state. It finds the jobs again at each request, so the removal is also not complete if a ready job goes back to repair.
+- **A removal that is not complete.** The staff page shows it under its own title, above the active staff, until it is complete. The app does not save this state. It finds the jobs again at each request.
 - **Jobs of a stopped or removed mechanic.** The owner sees these jobs on the page of that person. The owner and the front desk also see a notice on the queue screen. They give each waiting job to another mechanic or to "Siapa saja" (no named mechanic). The job keeps its place in the queue order. A job in repair or waiting for parts keeps its status and needs another repair mechanic. A ready job keeps its mechanic, because the repair is done. The jobs of a stopped mechanic can also stay until the mechanic gets a new PIN.
 - **Move a job.** Below each of these jobs, the owner selects a person at "Pindahkan ke" and presses "Pindahkan". The same form is on the page of the job, for the front desk and the owner. There it also gives a name to a waiting job, or removes the name. The list has only the available mechanics, without the mechanic that the job already has. "Siapa saja" is in the list only for a waiting job that has a name. When the last job of a removed person is moved, the removal is complete, without one more tap.
 - **What the server refuses.** A job never goes to a stopped or removed person, also not from a page that was open before. The page then says "Mekanik ini tidak bisa dipilih lagi. Pilih mekanik lain." If another person changed the job first, or if its mechanic can sign in again, nothing is saved. The page then shows the new data and says "Perubahan untuk B 1234 XYZ tidak tersimpan, karena datanya baru saja berubah. Periksa lagi di antrean." A job in repair or waiting for parts changes its mechanic in this way only while that mechanic is stopped or removed. For a different reason, the front desk makes a correction. A mechanic cannot change the mechanic of a job.
@@ -220,8 +237,8 @@ A job counts one time, on the last day on which it reached ready, and only for t
 
 - The address is `/s/<code>`. The code has 128 random bits.
 - The page shows the plate number, the status and, for a waiting job, the number in front. It does not show the customer name, the problem or a mechanic.
-- The link stops 24 hours after the job is closed. The page then says that the link has ended and shows no job data. An unknown code gives the same page.
-- For a cancelled job, the page shows "Dibatalkan" until the link stops.
+- The link stops 24 hours after the job is closed. If the front desk opens the job again before that, the link continues, and the 24 hours start again at the next closing. When the link has stopped, the page says that the link has ended and shows no job data. An unknown code gives the same page.
+- For a cancelled job, the page shows "Dibatalkan" until the link stops or the front desk returns the job. After a return, the page shows the status of the job again.
 - A correction of the plate number does not change the link.
 - The front desk can show the QR code again from the job.
 
@@ -243,19 +260,19 @@ A job counts one time, on the last day on which it reached ready, and only for t
 
 ## 7. Screens
 
-| Screen   | Indonesian title  | Users             | Main content                                                                                                |
-| -------- | ----------------- | ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| Sign-in  | Masuk             | Staff             | Name, PIN                                                                                                   |
-| Setup    | Atur PIN pemilik  | Owner             | Setup code, name, new PIN                                                                                   |
-| Queue    | Antrean           | Staff             | Open jobs in groups by status, with the customer name. Waiting jobs in queue order with the number in front |
-| My work  | Pekerjaan saya    | Mechanic          | The button "take next", and the jobs of this mechanic                                                       |
-| Add      | Tambah motor      | Front desk        | Plate, name, problem, named mechanic (optional)                                                             |
-| Job      | Detail motor      | Staff             | Data, status buttons, job history. Front desk: change the mechanic, correct, cancel, QR code                |
-| TV       | (no title)        | Waiting room      | Plate and status                                                                                            |
-| Customer | Status motor Anda | Customer          | Plate, status, number in front                                                                              |
-| Report   | Laporan harian    | Owner             | Numbers of one day, buttons for the day before and after                                                    |
-| Search   | Cari motor        | Owner, front desk | Plate search                                                                                                |
-| Staff    | Karyawan          | Owner             | Staff, roles, new PIN, stop sign-in, remove, move jobs, TV address                                          |
+| Screen   | Indonesian title  | Users             | Main content                                                                                                                                     |
+| -------- | ----------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sign-in  | Masuk             | Staff             | Name, PIN                                                                                                                                        |
+| Setup    | Atur PIN pemilik  | Owner             | Setup code, name, new PIN                                                                                                                        |
+| Queue    | Antrean           | Staff             | Open jobs in groups by status, with the customer name. Waiting jobs in queue order with the number in front. Front desk: jobs that can come back |
+| My work  | Pekerjaan saya    | Mechanic          | The button "take next", and the jobs of this mechanic                                                                                            |
+| Add      | Tambah motor      | Front desk        | Plate, name, problem, named mechanic (optional)                                                                                                  |
+| Job      | Detail motor      | Staff             | Data, status buttons, job history. Front desk: change the mechanic, correct, cancel, return, QR code                                             |
+| TV       | (no title)        | Waiting room      | Plate and status                                                                                                                                 |
+| Customer | Status motor Anda | Customer          | Plate, status, number in front                                                                                                                   |
+| Report   | Laporan harian    | Owner             | Numbers of one day, buttons for the day before and after                                                                                         |
+| Search   | Cari motor        | Owner, front desk | Plate search                                                                                                                                     |
+| Staff    | Karyawan          | Owner             | Staff, roles, new PIN, stop sign-in, remove, move jobs, TV address                                                                               |
 
 Status words:
 
@@ -275,6 +292,8 @@ Rules for all screens:
 - All Indonesian text is in one file, so that a person can check it without the code.
 
 **Queue.** The groups have the same order as the TV. The cards are small, because the shop has about 25 motorcycles a day. On a phone, the groups are below each other. A button for each status, with the number of its jobs, goes to its group. The buttons are in one row that stays at the top while the list moves. On the laptop, the groups are beside each other and need no buttons.
+
+**Jobs that can come back.** At the bottom of the queue screen, the front desk and the owner see the list "Bisa dikembalikan". It contains the jobs that were cancelled on this day and the jobs that were collected in the last 24 hours. The job that closed last is first. Mechanics do not see this list. If it is empty, it does not show. The page of such a job has the button "Kembalikan ke antrean" for a cancelled job, or "Kembalikan ke Siap diambil" for a collected job.
 
 **My work.** When the page opens, jobs in repair are first, then jobs that wait for parts, then ready jobs. While the page is open, no card moves, changes its height or goes away, also after an update or a change by another person. A new job comes at the end. A ready job has the button "Urungkan" until it is collected. A job that is collected or cancelled keeps its card, without buttons, until the page opens again.
 
@@ -323,18 +342,19 @@ The queue rule for "take next" also exists as one SQL statement, because two mec
 
 ### 8.3 Data
 
-| Table             | Main fields                                                                                                                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `staff`           | id, name, roles, PIN hash, PIN salt, removed time, request number (unique)                                                                                                                   |
-| `session`         | token hash, staff id, start time, end time                                                                                                                                                   |
-| `sign_in_failure` | key (keyed hash of the name or of the internet address), count, time of the first try, end of the lock                                                                                       |
-| `setup_code`      | code hash, end time, used time                                                                                                                                                               |
-| `job`             | id (gives the queue order), plate, customer name (can be empty after deletion), problem, status, named mechanic, repair mechanic, created time, ready time, closing time, link code, version |
-| `job_event`       | id, job id, staff id, time, type of change, new mechanic (for a new job and a change of the mechanic), version of the job after the change, request number (unique)                          |
-| `setting`         | TV code                                                                                                                                                                                      |
+| Table             | Main fields                                                                                                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff`           | id, name, roles, PIN hash, PIN salt, removed time, request number (unique)                                                                                                                                                        |
+| `session`         | token hash, staff id, start time, end time                                                                                                                                                                                        |
+| `sign_in_failure` | key (keyed hash of the name or of the internet address), count, time of the first try, end of the lock                                                                                                                            |
+| `setup_code`      | code hash, end time, used time                                                                                                                                                                                                    |
+| `job`             | id (gives the queue order), plate, customer name (can be empty after deletion), problem, status, named mechanic, repair mechanic, created time, ready time, closing time, link code, version                                      |
+| `job_event`       | id, job id, staff id, time, type of change, new mechanic (for a new job and a change of the mechanic), old plate and new plate (only for a correction of the plate), version of the job after the change, request number (unique) |
+| `setting`         | TV code                                                                                                                                                                                                                           |
 
 - All times are stored in UTC. Only the screens and the report use `Asia/Jakarta`.
 - D1 runs the statements of one batch in one transaction. An `UPDATE` that changes no row does not cause a rollback. The job service must thus find a version conflict itself, and must not write a history row for a refused change.
+- One correction can write more than one history row: one for each changed field. These rows have the same version of the job. The first row has the request number, and each next row has this number with an addition.
 - Migrations are numbered SQL files. A released migration never changes.
 
 ### 8.4 Public interface
@@ -379,6 +399,9 @@ Necessary cases that are easy to miss:
 - Two "take next" requests at the same time, with one job and with two jobs.
 - Two owners who stop each other at the same time.
 - The same "add" request two times.
+- The same "return" request two times.
+- The return of a cancelled job at 23:59 and at 00:00 in `Asia/Jakarta`, for each of the four statuses before the cancellation.
+- The return of a job at the same moment as the owner removes its mechanic.
 - A stopped staff member who sends a change from an open page.
 - A job that goes to a mechanic at the same moment as the owner removes this mechanic.
 - A change of the named mechanic at the same time as "take next".
@@ -397,27 +420,30 @@ The shop confirmed these points. No question is open.
 | No. | Point                                                     | Answer                                                                                                                      |
 | --- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | 1   | A mechanic takes one more job while a job is in repair    | Permitted, after the question "Are you sure?"                                                                               |
-| 2   | The customer page after a cancellation                    | The word "Dibatalkan" for 24 hours                                                                                          |
+| 2   | The customer page after a cancellation                    | The word "Dibatalkan" for 24 hours, or until the front desk returns the job                                                 |
 | 3   | Access to the daily report                                | Only the owner                                                                                                              |
 | 4   | Access to the search of old jobs                          | The owner and the front desk                                                                                                |
 | 5   | Oldest devices of the shop                                | A phone with Android 9, and a laptop with Windows 10 and Google Chrome                                                      |
 | 6   | A mechanic made a job ready by mistake                    | The mechanic can undo it until the job is collected. The report does not count the job until it is ready again              |
 | 7   | A mechanic continues a job while another job is in repair | Permitted, after the question "Are you sure?"                                                                               |
 | 8   | The jobs of a mechanic whom the owner removes             | The access stops immediately. The removal is complete when each job has another mechanic or, if it waits, no named mechanic |
+| 9   | The return of a cancelled job                             | The front desk can return it until the end of the same day, to its old place and its old status                             |
+| 10  | The history after a correction of the plate number        | It shows the old and the new number                                                                                         |
+| 11  | The list of the jobs that can come back                   | It also shows the jobs that were collected in the last 24 hours. Only the front desk and the owner see it                   |
 
 ## 12. Delivery steps
 
 Each step ends with something that the shop can try.
 
-| Step                 | Content                                                                                | Finished when                                              |
-| -------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| 1. First screens     | The main screens with sample data. The app saves nothing that the shop enters in them. | The shop can tap through all main screens on a phone.      |
-| 2. The queue         | Add a job, take next, status flow, number in front. Sample staff, no sign-in.          | A change on one phone shows on a second phone.             |
-| 3. Staff             | Sign-in, staff list, stop sign-in, named mechanic, corrections, cancellation.          | Each role can do its work, and only its work.              |
-| 4. TV page           | The page for the waiting room.                                                         | The page works full screen on the laptop.                  |
-| 5. Customer link     | The QR code and the private page.                                                      | A customer phone shows the correct number in front.        |
-| 6. Report and search | Daily report, search by plate, deletion of old names.                                  | The numbers agree with a manual count of the sample day.   |
-| 7. Trial in the shop | Production environment, own web address, TV device, first week with real customers.    | The shop used the app for one week beside the paper queue. |
+| Step                 | Content                                                                                                  | Finished when                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| 1. First screens     | The main screens with sample data. The app saves nothing that the shop enters in them.                   | The shop can tap through all main screens on a phone.      |
+| 2. The queue         | Add a job, take next, status flow, number in front. Sample staff, no sign-in.                            | A change on one phone shows on a second phone.             |
+| 3. Staff             | Sign-in, staff list, stop sign-in, named mechanic, corrections, cancellation, return of a cancelled job. | Each role can do its work, and only its work.              |
+| 4. TV page           | The page for the waiting room.                                                                           | The page works full screen on the laptop.                  |
+| 5. Customer link     | The QR code and the private page.                                                                        | A customer phone shows the correct number in front.        |
+| 6. Report and search | Daily report, search by plate, deletion of old names.                                                    | The numbers agree with a manual count of the sample day.   |
+| 7. Trial in the shop | Production environment, own web address, TV device, first week with real customers.                      | The shop used the app for one week beside the paper queue. |
 
 ## 13. Risks
 

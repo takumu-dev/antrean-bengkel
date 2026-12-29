@@ -1,18 +1,34 @@
 import {
-  isStatusChange,
+  type CancellationRequest,
+  type CorrectionRequest,
   type HistoryChange,
+  isOpenState,
+  isStatusChange,
   type JobEvent,
   type JobWithHistory,
   type MechanicChangeRequest,
   type NewJob,
+  type PlatesOfChange,
   type QueueJob,
+  type ReturnRequest,
   type StaffJob,
   type StatusChangeRequest,
   type TakeNextRequest,
 } from "../shared/job.ts";
-import { jobsInRepairOf, jobsToTake, neededMechanic } from "../shared/queue-rules.ts";
+import {
+  jobsInRepairOf,
+  jobsToTake,
+  neededMechanic,
+  type MechanicField,
+} from "../shared/queue-rules.ts";
 import { isFrontDesk, type StaffMember, type StaffName } from "../shared/staff.ts";
-import { needsQuestion, permittedChanges, statusAfter } from "../shared/status-rules.ts";
+import {
+  canReturn,
+  correctionTimeMs,
+  needsQuestion,
+  permittedChanges,
+  statusAfter,
+} from "../shared/status-rules.ts";
 import { availableMechanics } from "./access.ts";
 
 const staffJob = `SELECT id, plate, customer_name AS customerName, problem, status, version,
@@ -42,6 +58,11 @@ interface JobRow<Status = StaffJob["status"]> extends Omit<
 
 type OpenJobRow = JobRow<QueueJob["status"]>;
 
+interface ClosedJobRow extends JobRow {
+  /** `null` for an open job. */
+  readonly closingTime: string | null;
+}
+
 export type AddJobResult =
   | {
       /** "earlier_try_saved": the job has the first text of the form, and not the text of this request. */
@@ -57,6 +78,20 @@ const stateOfNewJob = { status: "waiting", repairMechanic: null } as const;
 export async function listOpenJobs(db: D1Database): Promise<readonly QueueJob[]> {
   const { results } = await db.prepare(openJobsInOrder).all<OpenJobRow>();
   return results.map(readRow);
+}
+
+/** The closed jobs that the front desk can open again. The newest one is first. */
+export async function listReturnableJobs(db: D1Database, now: Date): Promise<readonly StaffJob[]> {
+  // The day of a cancellation is never longer than the time for a correction of "collected".
+  const { results } = await db
+    .prepare(
+      `SELECT returnable.*, closing_time AS closingTime
+       FROM (${staffJob}) AS returnable JOIN job USING (id)
+       WHERE closing_time > ? ORDER BY closing_time DESC, id DESC`,
+    )
+    .bind(new Date(now.getTime() - correctionTimeMs).toISOString())
+    .all<ClosedJobRow>();
+  return results.filter((row) => canReturn(readClosing(row), now)).map(readRow);
 }
 
 /** The new job gets the next place in the queue order. */
@@ -222,6 +257,107 @@ export function changeMechanic(
   );
 }
 
+/** The reasons to refuse a correction or a return, in addition to those of each change. */
+export type FrontDeskRefusal =
+  /** The front desk must choose a different person for this field. */
+  | { readonly outcome: "mechanic_unavailable"; readonly field: MechanicField }
+  /** The plate has this other open job. */
+  | { readonly outcome: "plate_has_open_job"; readonly job: QueueJob }
+  /** The time for the return is over. */
+  | { readonly outcome: "too_late" };
+
+/** Corrects an open job. The front desk can set each open status. */
+export function correctJob(
+  db: D1Database,
+  jobId: number,
+  request: CorrectionRequest,
+  sender: StaffMember,
+  now: Date,
+): Promise<ChangeJobResult | FrontDeskRefusal> {
+  return changeJob<ChangeJobResult | FrontDeskRefusal>(db, jobId, request, {}, async (job) => {
+    if (!isOpenState(job.status)) return { outcome: "not_permitted" };
+    const { status, plate, customerName, problem, namedMechanicId, repairMechanicId } = request;
+    // Each status except "waiting" needs a repair mechanic.
+    if ((status === "waiting") !== (repairMechanicId === null)) return { outcome: "wrong_data" };
+    const old = stateOf(job);
+    const corrected = { plate, customerName, problem, status, namedMechanicId, repairMechanicId };
+    const rows: HistoryRow[] = [];
+    if (plate !== old.plate) {
+      rows.push({ change: "plate_corrected", oldPlate: old.plate, newPlate: plate });
+    }
+    if (customerName !== old.customerName) rows.push({ change: "name_corrected" });
+    if (problem !== old.problem) rows.push({ change: "corrected" });
+    if (namedMechanicId !== old.namedMechanicId) {
+      rows.push({ change: "named_mechanic_changed", mechanicId: namedMechanicId });
+    }
+    // The change to "waiting" also says that nobody does the repair any more.
+    if (repairMechanicId !== null && repairMechanicId !== old.repairMechanicId) {
+      rows.push({ change: "repair_mechanic_changed", mechanicId: repairMechanicId });
+    }
+    if (status !== old.status) rows.push({ change: status });
+    // The person opened the form and changed nothing.
+    if (rows.length === 0) return { outcome: "changed", job: await addHistory(db, job) };
+    return saveState(db, job, corrected, rows, request, sender, now);
+  });
+}
+
+/** The end of a job that the shop does not complete. The question "Are you sure?" is on the page. */
+export function cancelJob(
+  db: D1Database,
+  jobId: number,
+  request: CancellationRequest,
+  sender: StaffMember,
+  now: Date,
+): Promise<ChangeJobResult | FrontDeskRefusal> {
+  return changeJob<ChangeJobResult | FrontDeskRefusal>(db, jobId, request, {}, async (job) => {
+    if (!isOpenState(job.status)) return { outcome: "not_permitted" };
+    const cancelled = { ...stateOf(job), status: "cancelled" } as const;
+    return saveState(db, job, cancelled, [{ change: "cancelled" }], request, sender, now);
+  });
+}
+
+/**
+ * Opens a closed job again. A cancelled job gets the status before the cancellation, and a collected
+ * job is ready.
+ */
+export function returnJob(
+  db: D1Database,
+  jobId: number,
+  request: ReturnRequest,
+  sender: StaffMember,
+  now: Date,
+): Promise<ChangeJobResult | FrontDeskRefusal> {
+  return changeJob<ChangeJobResult | FrontDeskRefusal>(db, jobId, request, {}, async (job) => {
+    if (isOpenState(job.status)) return { outcome: "not_permitted" };
+    const closed = await db
+      .prepare("SELECT status, closing_time AS closingTime FROM job WHERE id = ? AND version = ?")
+      .bind(job.id, job.version)
+      .first<Pick<ClosedJobRow, "status" | "closingTime">>();
+    // Another person returned the job at the same moment. It is not too late.
+    if (closed === null) return undefined;
+    if (!canReturn(readClosing(closed), now)) return { outcome: "too_late" };
+
+    const isCancelled = job.status === "cancelled";
+    // The cancellation is the last change of a cancelled job.
+    const status = isCancelled ? (await readOldState(db, job, job.version - 1)).status : "ready";
+    const rows: HistoryRow[] = [{ change: isCancelled ? "returned" : "ready" }];
+    let returned: JobData = { ...stateOf(job), status };
+    const { mechanicId } = request;
+    if (mechanicId !== undefined) {
+      const needed = neededMechanic(status);
+      // Somebody must complete a repair.
+      if (needed === undefined || (needed === "repairMechanic" && mechanicId === null)) {
+        return { outcome: "wrong_data" };
+      }
+      if (mechanicId !== (job[needed]?.id ?? null)) {
+        returned = { ...returned, [idOf[needed]]: mechanicId };
+        rows.push({ change: mechanicChanges[needed].change, mechanicId });
+      }
+    }
+    return saveState(db, job, returned, rows, request, sender, now);
+  });
+}
+
 /**
  * `tryChange` gets the job with the version of the request. It returns `undefined` if the job is
  * changed, or if another person changed it first.
@@ -355,6 +491,142 @@ async function tryMechanicChange(
     : { outcome: "mechanic_unavailable" };
 }
 
+/** All data of a job that a correction, a cancellation or a return can change. */
+interface JobData extends Pick<StaffJob, "plate" | "customerName" | "problem" | "status"> {
+  readonly namedMechanicId: number | null;
+  readonly repairMechanicId: number | null;
+}
+
+type HistoryRow = PlatesOfChange & { readonly mechanicId?: number | null };
+
+const idOf = { namedMechanic: "namedMechanicId", repairMechanic: "repairMechanicId" } as const;
+
+function stateOf(job: StaffJob): JobData {
+  return {
+    plate: job.plate,
+    customerName: job.customerName,
+    problem: job.problem,
+    status: job.status,
+    namedMechanicId: job.namedMechanic?.id ?? null,
+    repairMechanicId: job.repairMechanic?.id ?? null,
+  };
+}
+
+interface MechanicCheck {
+  readonly field: MechanicField;
+  readonly id: number;
+  /** The job keeps this mechanic, who can be stopped, but not removed. */
+  readonly isKept: boolean;
+}
+
+/**
+ * A new mechanic must have access. A mechanic whom the job already had must not be removed, if the job
+ * did not need this person before: a removal that is complete must not get a new job to move.
+ */
+function findMechanicChecks(old: JobData, next: JobData): readonly MechanicCheck[] {
+  return (["namedMechanic", "repairMechanic"] as const).flatMap((field) => {
+    const id = next[idOf[field]];
+    const isKept = id === old[idOf[field]];
+    const isNeededNow = neededMechanic(next.status) === field;
+    const wasNeeded = neededMechanic(old.status) === field;
+    return id === null || (isKept && (wasNeeded || !isNeededNow)) ? [] : [{ field, id, isKept }];
+  });
+}
+
+/** The checks that fail. `list` is the parameter with the list of all checks. */
+function failedMechanicChecks(list: string): string {
+  return `SELECT value ->> 'field' AS field FROM json_each(${list}) AS mechanic_check
+    WHERE NOT EXISTS (
+      SELECT 1 FROM staff WHERE id = value ->> 'id' AND (
+        id IN (SELECT id FROM (${availableMechanics}))
+        OR (value ->> 'isKept' AND removed_time IS NULL)))`;
+}
+
+/**
+ * Saves the new state of the job, and one row of its history for each change. Returns `undefined` if
+ * the job is changed, or if another person changed it first.
+ */
+async function saveState(
+  db: D1Database,
+  job: StaffJob,
+  next: JobData,
+  rows: readonly HistoryRow[],
+  request: CancellationRequest | ReturnRequest,
+  sender: StaffMember,
+  now: Date,
+): Promise<FrontDeskRefusal | undefined> {
+  const time = now.toISOString();
+  const mechanicChecks = JSON.stringify(findMechanicChecks(stateOf(job), next));
+  // Only a closed job that opens again asks about the other job.
+  const mustAsk = "acceptsSecondJob" in request && !request.acceptsSecondJob;
+  const otherOpenJob = `${isOpen} AND plate = ?1 AND id <> ?2`;
+  // One batch is one transaction. The checks before it are correct for this version of the job only,
+  // and the owner can remove a mechanic at the same moment, so these checks are in the statement.
+  await db.batch([
+    db
+      .prepare(
+        // The first row has the number of the request. The column permits each number one time only.
+        `INSERT INTO job_event (job_id, staff_id, time, change, request_number, job_version,
+           mechanic_id, old_plate, new_plate)
+         SELECT job.id, ?3, ?4, value ->> 'change', ?5 || iif(key = 0, '', '/' || key), version + 1,
+           value ->> 'mechanicId', value ->> 'oldPlate', value ->> 'newPlate'
+         FROM job, json_each(?6)
+         WHERE job.id = ?2 AND version = ?7
+           AND NOT EXISTS (${failedMechanicChecks("?8")})
+           AND NOT (?9 AND EXISTS (SELECT 1 FROM job WHERE ${otherOpenJob}))
+         ORDER BY key`,
+      )
+      .bind(
+        next.plate,
+        job.id,
+        sender.id,
+        time,
+        request.requestNumber,
+        JSON.stringify(rows),
+        request.version,
+        mechanicChecks,
+        mustAsk ? 1 : 0,
+      ),
+    db
+      .prepare(
+        `UPDATE job SET plate = ?1, customer_name = ?2, problem = ?3, status = ?4,
+           named_mechanic_id = ?5, repair_mechanic_id = ?6, version = version + 1,
+           ready_time = CASE
+             WHEN ?4 = 'ready' THEN coalesce(ready_time, ?7)
+             WHEN ?4 = 'cancelled' THEN ready_time END,
+           closing_time = CASE WHEN ?4 = 'cancelled' THEN ?7 END
+         WHERE changes() > 0 AND id = ?8`,
+      )
+      .bind(
+        next.plate,
+        next.customerName,
+        next.problem,
+        next.status,
+        next.namedMechanicId,
+        next.repairMechanicId,
+        time,
+        job.id,
+      ),
+  ]);
+
+  const newest = await db
+    .prepare("SELECT version FROM job WHERE id = ?")
+    .bind(job.id)
+    .first<Pick<StaffJob, "version">>();
+  if (newest?.version !== request.version) return undefined;
+  // Before the question about the open job, because "yes" to that question would not help.
+  const failedCheck = await db
+    .prepare(failedMechanicChecks("?"))
+    .bind(mechanicChecks)
+    .first<Pick<MechanicCheck, "field">>();
+  if (failedCheck !== null) return { outcome: "mechanic_unavailable", field: failedCheck.field };
+  const openJob = await db
+    .prepare(`${staffJob} WHERE ${otherOpenJob} ORDER BY id LIMIT 1`)
+    .bind(next.plate, job.id)
+    .first<OpenJobRow>();
+  return openJob === null ? undefined : { outcome: "plate_has_open_job", job: readRow(openJob) };
+}
+
 async function isAvailable(db: D1Database, mechanicId: number): Promise<boolean> {
   const row = await db
     .prepare(`SELECT 1 FROM (${availableMechanics}) WHERE id = ?`)
@@ -376,7 +648,8 @@ async function addHistory(db: D1Database, job: StaffJob): Promise<JobWithHistory
   const { results } = await db
     .prepare(
       `SELECT time, change, (SELECT name FROM staff WHERE staff.id = staff_id) AS staffName,
-         (SELECT name FROM staff WHERE staff.id = mechanic_id) AS mechanicName
+         (SELECT name FROM staff WHERE staff.id = mechanic_id) AS mechanicName,
+         old_plate AS oldPlate, new_plate AS newPlate
        FROM job_event WHERE job_id = ? AND job_version <= ? ORDER BY id`,
     )
     .bind(job.id, job.version)
@@ -386,7 +659,8 @@ async function addHistory(db: D1Database, job: StaffJob): Promise<JobWithHistory
 
 /**
  * The job that this request changed, or `null` if it changed nothing. A request that comes again gets
- * the same answer, so the job shows the state that it had directly after the change.
+ * the same answer, so the job shows the state that it had directly after the change. Only the plate,
+ * the customer name and the problem are always the newest ones, because the history has no old names.
  */
 async function findJobOfRequest<State extends Partial<StaffJob>>(
   db: D1Database,
@@ -432,11 +706,23 @@ async function readOldState(
     .bind(id, version)
     .all<OldChange>();
   let status: StaffJob["status"] = "waiting";
+  let statusBeforeCancellation: StaffJob["status"] = status;
   let namedMechanic: StaffName | null = null;
   let repairMechanic: StaffName | null = null;
   for (const { change, staffId, staffName, mechanicId, mechanicName } of results) {
     if (isStatusChange(change)) status = statusAfter(change);
-    // The person who takes the job. A later "in repair" continues the same repair.
+    if (change === "cancelled") {
+      statusBeforeCancellation = status;
+      status = change;
+    }
+    if (change === "returned") status = statusBeforeCancellation;
+    // A correction by the front desk.
+    if (change === "waiting") {
+      status = change;
+      repairMechanic = null;
+    }
+    // The person who takes the job. A later "in repair" continues the same repair. Before the "in
+    // repair" of a correction, the history has the mechanic.
     if (change === "in_repair") repairMechanic ??= { id: staffId, name: staffName };
     const mechanic = readStaffName(mechanicId, mechanicName);
     if (change === "added" || change === "named_mechanic_changed") namedMechanic = mechanic;
@@ -456,6 +742,10 @@ function readRow<Status>(row: JobRow<Status>): Omit<StaffJob, "status"> & { stat
     repairMechanic: readStaffName(row.repairMechanicId, row.repairMechanicName),
     version: row.version,
   };
+}
+
+function readClosing({ status, closingTime }: Pick<ClosedJobRow, "status" | "closingTime">) {
+  return { status, closingTime: closingTime === null ? null : new Date(closingTime) };
 }
 
 function readStaffName(id: number | null, name: string | null): StaffName | null {

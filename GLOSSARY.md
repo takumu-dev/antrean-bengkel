@@ -20,8 +20,12 @@ letters and digits, for example `B1234XYZ`. The screens show `B 1234 XYZ`.
 | Ready             | `ready`             | Siap diambil         |
 | Collected         | `collected`         | Sudah diambil        |
 
-**Cancelled**: The end of a job that the shop does not complete. It is not a
-status.
+**Cancelled**: The end of a job that the shop does not complete. It is not one of
+the five statuses. The front desk can return the job on the same day.
+
+**Return**: The change that opens a cancelled job again. The job gets its old
+status and its old place in the queue. The code also uses this word for a
+collected job that goes back to ready.
 
 **Open job**: A job that is not collected and not cancelled.
 

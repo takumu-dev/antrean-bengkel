@@ -6,12 +6,14 @@ customers see when their motorcycle is ready.
 
 The project is at its start, and there is no release yet. Now the front desk can
 add a motorcycle, and a mechanic can take the next one and change its status
-until the customer collects it. A mechanic can undo "ready". The page of a
-motorcycle shows its history. The queue shows each change on all open pages, and
-each waiting motorcycle shows the number in front. Staff sign in with a name and
-a PIN, and the server checks the role of the person at each request. The owner
-adds and removes staff, sets a new PIN, and stops the sign-in of a person on all
-phones. A second page shows all screens of version 1 with sample data.
+until the customer collects it. A mechanic can undo "ready". The front desk can
+correct the data of a motorcycle, cancel it, and return it to the queue on the
+same day. The page of a motorcycle shows its history. The queue shows each
+change on all open pages, and each waiting motorcycle shows the number in front.
+Staff sign in with a name and a PIN, and the server checks the role of the
+person at each request. The owner adds and removes staff, sets a new PIN, and
+stops the sign-in of a person on all phones. A second page shows all screens of
+version 1 with sample data.
 
 ## Start the app
 

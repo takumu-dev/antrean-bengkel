@@ -113,6 +113,68 @@ describe("in 500 random queues", () => {
     expect(changes).toBeGreaterThan(50);
   });
 
+  test("the return of a waiting job adds one to some later numbers, and changes no earlier one", () => {
+    let larger = 0;
+    forEachQueue((jobs, random) => {
+      const waitingJobs = jobs.filter(({ status }) => status === "waiting");
+      const returned = waitingJobs[random(waitingJobs.length + 1)];
+      if (returned === undefined) return;
+      const without = jobs.map((job) =>
+        job === returned ? { ...job, status: "cancelled" as const } : job,
+      );
+      const after = without.map((job) => (job.id === returned.id ? returned : job));
+      for (const [index, job] of after.entries()) {
+        const other = without[index];
+        if (other === undefined || job.id === returned.id) continue;
+        const increase = (numberInFront(job, after) ?? 0) - (numberInFront(other, without) ?? 0);
+        expect([0, job.id > returned.id ? 1 : 0]).toContain(increase);
+        larger += increase;
+      }
+    });
+    expect(larger).toBeGreaterThan(200);
+  });
+
+  test("on a day with many changes, a number goes up only after a return", () => {
+    const counts = { added: 0, taken: 0, cancelled: 0, returned: 0 };
+    for (const seed of seeds) {
+      const random = randomFrom(seed);
+      let jobs: readonly Place[] = [];
+      for (let step = 0; step < 30; step += 1) {
+        const change = pick(random, ["added", "taken", "cancelled", "returned"] as const);
+        const mechanicId = pick(random, mechanicIds);
+        // Only a waiting job was cancelled, so a return makes it wait again.
+        const candidates = {
+          added: [waiting(jobs.length + 1, pick(random, [null, ...mechanicIds]))],
+          taken: jobsToTake(mechanicId, jobs).slice(0, 1),
+          cancelled: jobs.filter(({ status }) => status === "waiting"),
+          returned: jobs.filter(({ status }) => status === "cancelled"),
+        }[change];
+        const changed = candidates[random(candidates.length)];
+        if (changed === undefined) continue;
+        counts[change] += 1;
+        const status = {
+          added: "waiting",
+          taken: "in_repair",
+          cancelled: "cancelled",
+          returned: "waiting",
+        } as const;
+        const newJob = { ...changed, status: status[change] };
+        const newJobs =
+          change === "added"
+            ? [...jobs, newJob]
+            : jobs.map((job) => (job.id === newJob.id ? newJob : job));
+        for (const job of jobs) {
+          if (job.id === newJob.id || job.status !== "waiting") continue;
+          const before = numberInFront(job, jobs) ?? 0;
+          const after = numberInFront(job, newJobs) ?? 0;
+          if (change !== "returned") expect(after).toBeLessThanOrEqual(before);
+        }
+        jobs = newJobs;
+      }
+    }
+    for (const count of Object.values(counts)) expect(count).toBeGreaterThan(500);
+  });
+
   test("only waiting jobs have a number in front", () => {
     forEachQueue((jobs) => {
       for (const job of jobs) {

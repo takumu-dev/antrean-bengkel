@@ -1,14 +1,21 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { QueueJob } from "../shared/job.ts";
+import { isOpenState, type JobWithHistory, type QueueJob, type StaffJob } from "../shared/job.ts";
 import { formatPlate } from "../shared/plate.ts";
 import { canTakeJobs, isFrontDesk, isOwner, type StaffMember } from "../shared/staff.ts";
 import { permittedChanges } from "../shared/status-rules.ts";
-import { saveNewJob, setUpOwner, signIn, signOut, type SignInResult } from "./api.ts";
+import {
+  saveNewJob,
+  setUpOwner,
+  signIn,
+  signOut,
+  type FrontDeskChangeResult,
+  type SignInResult,
+} from "./api.ts";
 import { ignoreTaps } from "./ignore-taps.ts";
 import { ManageStaff, isStaffAddress, staffAddress } from "./manage-staff.tsx";
 import { JobDetail } from "./screens/job-detail.tsx";
-import { AddJob } from "./screens/job-form.tsx";
+import { AddJob, CorrectJob } from "./screens/job-form.tsx";
 import { MyWork, TakenMessage } from "./screens/my-work.tsx";
 import { Navigation } from "./screens/navigation.tsx";
 import { BackButton, rolesOf } from "./screens/parts.tsx";
@@ -17,9 +24,9 @@ import { Setup } from "./screens/setup.tsx";
 import { formatEndOfWait, formatTime } from "./screens/shop-time.ts";
 import { SignIn } from "./screens/sign-in.tsx";
 import { text } from "./text.ts";
-import { useChangeJob, type ChangeOfJob } from "./use-change-job.ts";
+import { useChangeJob, type ChangeOfJob, type CorrectionData } from "./use-change-job.ts";
 import { useClosedJobs } from "./use-closed-jobs.ts";
-import { useHash } from "./use-hash.ts";
+import { leaveForm, useHash, useLastAddress } from "./use-hash.ts";
 import { useJob } from "./use-job.ts";
 import { useQueue, type LiveQueue } from "./use-queue.ts";
 import { useSession } from "./use-session.ts";
@@ -39,10 +46,14 @@ function jobAddress(jobId: number): string {
   return jobAddressStart + jobId.toString();
 }
 
-/** Returns `undefined` if this is not the address of a job. */
+function correctAddress(jobId: number): string {
+  return `${jobAddress(jobId)}/correct`;
+}
+
+/** Returns `undefined` if this is not the address of a job, or of the form that corrects it. */
 function readJobId(address: string): number | undefined {
   if (!address.startsWith(jobAddressStart)) return undefined;
-  const id = Number(address.slice(jobAddressStart.length));
+  const id = Number(address.slice(jobAddressStart.length).replace(/\/correct$/, ""));
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
@@ -146,6 +157,7 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   const [signOutState, setSignOutState] = useState<"none" | "waiting" | "failed">("none");
   const isSaving = savingAddress !== undefined;
   const address = savingAddress ?? hash;
+  const lastAddress = useLastAddress(address);
   const canAdd = isFrontDesk(person);
   const canTake = canTakeJobs(person);
   const isMyWork = canTake && address === myWorkAddress;
@@ -227,6 +239,16 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
               ignoreTaps();
             }}
           />
+        ) : canAdd && jobId !== undefined && address === correctAddress(jobId) ? (
+          <CorrectScreen
+            key={address}
+            lastAddress={lastAddress}
+            jobId={jobId}
+            queue={queue}
+            change={change}
+            isSaving={isSaving}
+            onSaving={saveOn(address)}
+          />
         ) : jobId !== undefined ? (
           <JobScreen
             key={jobId}
@@ -287,6 +309,7 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
 
 interface QueueScreenProps {
   readonly queue: LiveQueue;
+  /** Only the front desk can add and return a job. */
   readonly canAdd: boolean;
 }
 
@@ -296,6 +319,7 @@ function QueueScreen({ queue, canAdd }: QueueScreenProps): JSX.Element {
     <Queue
       jobs={queue.data.jobs}
       jobIdsToMove={queue.data.jobIdsToMove}
+      returnableJobs={canAdd ? queue.data.returnableJobs : []}
       addAddress={canAdd ? addAddress : undefined}
       jobAddress={jobAddress}
     />
@@ -367,14 +391,29 @@ interface JobScreenProps {
 function JobScreen(props: JobScreenProps): JSX.Element {
   const { jobId, person, queue, change, isSaving, onSaving } = props;
   const { job, show } = useJob(jobId, queue);
+  // The person had the button, so the page says why it goes away. A final job stays final.
+  const [returnState, setReturnState] = useState<"none" | "possible" | "too_late">("none");
   // The answer can be slow. The second of two fast taps on a card must not press "back".
   useEffect(() => {
     ignoreTaps();
   }, []);
   if (job === "unknown") return <QueueScreen queue={queue} canAdd={isFrontDesk(person)} />;
+  const isListed = queue.data?.returnableJobs.some(({ id }) => id === jobId) === true;
+  const newReturnState = nextReturnState();
+  if (newReturnState !== returnState) setReturnState(newReturnState);
   const canMove =
     isFrontDesk(person) &&
     (job?.status === "waiting" || queue.data?.jobIdsToMove.includes(jobId) === true);
+
+  function nextReturnState(): typeof returnState {
+    if (job === undefined || job === "unknown" || isOpenState(job.status)) return "none";
+    if (returnState === "too_late") return "too_late";
+    if (isListed) return "possible";
+    // If another person opened the job again, the new data of the job come after the list.
+    const isOpenAgain = queue.data?.jobs.some(({ id }) => id === jobId) === true;
+    return returnState === "possible" && !isOpenAgain ? "too_late" : returnState;
+  }
+
   return (
     <>
       <BackButton firstAddress={queueAddress} isDisabled={isSaving} />
@@ -410,9 +449,142 @@ function JobScreen(props: JobScreenProps): JSX.Element {
                 }
               : undefined
           }
+          frontDesk={
+            isFrontDesk(person)
+              ? {
+                  correctAddress: correctAddress(jobId),
+                  onCancel: async () => {
+                    onSaving(true);
+                    const result = await change.cancel(job);
+                    onSaving(false);
+                    if ("job" in result && "history" in result.job) show(result.job);
+                  },
+                  returnJob:
+                    returnState === "too_late"
+                      ? "too_late"
+                      : isListed
+                        ? {
+                            mechanics: queue.data.mechanics,
+                            onReturn: async (acceptsSecondJob, mechanicId) => {
+                              onSaving(true);
+                              const result = await change.returnToQueue(
+                                job,
+                                acceptsSecondJob,
+                                mechanicId,
+                              );
+                              onSaving(false);
+                              if (
+                                result.outcome === "plate_has_open_job" ||
+                                result.outcome === "mechanic_unavailable"
+                              ) {
+                                return result;
+                              }
+                              if (result.outcome === "too_late") setReturnState("too_late");
+                              if ("job" in result) show(result.job);
+                              return { outcome: "finished" };
+                            },
+                          }
+                        : undefined,
+                }
+              : undefined
+          }
         />
       )}
     </>
+  );
+}
+
+interface CorrectScreenProps {
+  /** The address of the screen before this one. */
+  readonly lastAddress: string | undefined;
+  readonly jobId: number;
+  readonly queue: LiveQueue;
+  readonly change: ChangeOfJob;
+  readonly isSaving: boolean;
+  readonly onSaving: (isSaving: boolean) => void;
+}
+
+function CorrectScreen(props: CorrectScreenProps): JSX.Element {
+  const { lastAddress, jobId, queue, change, isSaving, onSaving } = props;
+  const { job: newestJob } = useJob(jobId, queue);
+  /** What this form sent without an answer. The server possibly saved one of them. */
+  const [failedTries, setFailedTries] = useState<readonly CorrectionData[]>([]);
+  /** A saved try of this form, if the person continued after a lost answer. */
+  const [savedJob, setSavedJob] = useState<JobWithHistory>();
+  const hasLeftRef = useRef(false);
+  // The form keeps the version that the person saw first. If another person changes the job now, the
+  // server refuses the form, because it would undo that change.
+  const [job, setJob] = useState<JobWithHistory>();
+  if (job === undefined && newestJob !== undefined && newestJob !== "unknown") setJob(newestJob);
+  const isClosed = job !== undefined && !isOpenState(job.status);
+
+  useEffect(() => {
+    if (isClosed) leave();
+  });
+
+  function leave(): void {
+    // The address changes later than this call.
+    if (hasLeftRef.current) return;
+    hasLeftRef.current = true;
+    leaveForm(jobAddress(jobId), lastAddress);
+    ignoreTaps();
+  }
+
+  async function correct(
+    base: JobWithHistory,
+    data: CorrectionData,
+  ): Promise<FrontDeskChangeResult> {
+    const result = await change.correct(base, data);
+    if (result.outcome === "not_saved") setFailedTries((old) => [...old, data]);
+    if (
+      result.outcome === "job_changed" &&
+      result.job.version === base.version + 1 &&
+      failedTries.some((other) => hasData(result.job, other))
+    ) {
+      // The change came from this form, so the newer text can replace it.
+      setSavedJob(result.job);
+      return correct(result.job, data);
+    }
+    return result;
+  }
+
+  if (newestJob === "unknown") return <QueueScreen queue={queue} canAdd />;
+  return (
+    <>
+      <BackButton firstAddress={jobAddress(jobId)} isDisabled={isSaving} />
+      {/* Without the list of mechanics, the form would offer too few people. */}
+      {job === undefined || queue.data === undefined || isClosed ? (
+        <Loading title={text.jobForm.correctTitle} queue={queue} note={text.job.loading} />
+      ) : (
+        <CorrectJob
+          job={job}
+          mechanics={queue.data.mechanics}
+          onCorrect={async ({ namedMechanic, repairMechanic, ...input }) => {
+            const data = {
+              ...input,
+              namedMechanicId: namedMechanic?.id ?? null,
+              repairMechanicId: repairMechanic?.id ?? null,
+            };
+            onSaving(true);
+            const result = await correct(savedJob ?? job, data);
+            onSaving(false);
+            if (result.outcome === "changed" || result.outcome === "job_changed") leave();
+            return result.outcome === "mechanic_unavailable" ? result.field : undefined;
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function hasData(job: StaffJob, data: CorrectionData): boolean {
+  return (
+    data.plate === job.plate &&
+    data.customerName === job.customerName &&
+    data.problem === job.problem &&
+    data.status === job.status &&
+    data.namedMechanicId === (job.namedMechanic?.id ?? null) &&
+    data.repairMechanicId === (job.repairMechanic?.id ?? null)
   );
 }
 

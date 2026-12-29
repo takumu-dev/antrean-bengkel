@@ -16,6 +16,8 @@ interface QueueData {
   readonly jobIdsToMove: readonly number[];
   /** The mechanics who can get a job. */
   readonly mechanics: readonly StaffName[];
+  /** The closed jobs that the front desk can open again. The newest one is first. */
+  readonly returnableJobs: readonly StaffJob[];
   readonly updateTime: Date;
 }
 
@@ -65,14 +67,18 @@ export function useQueue(): LiveQueue {
       setData((old) => {
         if (old === undefined) return undefined;
         const others = old.jobs.filter(({ id }) => id !== job.id);
-        const oldJob = old.jobs.find(({ id }) => id === job.id);
+        const oldJob = findNewestJob(old, job.id);
         // The answer to a request that comes again is older than a change after the first try.
         const newestJob = oldJob !== undefined && oldJob.version > job.version ? oldJob : job;
+        const otherReturnableJobs = old.returnableJobs.filter(({ id }) => id !== job.id);
         return {
           ...old,
           jobs: [...others, newestJob].sort((a, b) => a.id - b.id),
           // The server gives a job only to a mechanic who has access.
           jobIdsToMove: old.jobIdsToMove.filter((id) => id !== job.id || !hasNewMechanic),
+          returnableJobs: isOpenState(newestJob.status)
+            ? otherReturnableJobs
+            : [newestJob, ...otherReturnableJobs],
         };
       });
       void update();
@@ -85,15 +91,27 @@ export function useQueue(): LiveQueue {
     setFailures(0);
     setData((old) => ({
       jobs: addClosedJobs(jobs, old),
-      // Only the regular update brings these two lists.
+      // Only the regular update brings these lists.
       jobIdsToMove: old?.jobIdsToMove ?? [],
       mechanics: old?.mechanics ?? [],
+      returnableJobs: old?.returnableJobs ?? [],
       updateTime: new Date(),
     }));
   }, []);
 
   const isConnectionLost = failures >= failuresOfLostConnection;
   return { data, isConnectionLost, showSavedJob, showJobs, update };
+}
+
+/** Returns `undefined` if the job is in no list, for example because it closed a long time ago. */
+export function findNewestJob(
+  { jobs, returnableJobs }: Pick<QueueData, "jobs" | "returnableJobs">,
+  jobId: number,
+): StaffJob | undefined {
+  // Both lists can have the job. Then one of them is older.
+  return [...jobs, ...returnableJobs]
+    .filter(({ id }) => id === jobId)
+    .sort((a, b) => b.version - a.version)[0];
 }
 
 /** The list of the server has only open jobs, but "Pekerjaan saya" still shows a closed one. */

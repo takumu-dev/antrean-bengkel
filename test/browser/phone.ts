@@ -3,10 +3,11 @@ import {
   expect,
   request as requests,
   type APIRequestContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import { isQueueJob, isStaffRecord, readJob } from "../../src/pages/api.ts";
-import type { QueueJob } from "../../src/shared/job.ts";
+import type { JobWithHistory, QueueJob } from "../../src/shared/job.ts";
 import type { StaffRecord } from "../../src/shared/staff-record.ts";
 import type { StaffRole } from "../../src/shared/staff.ts";
 
@@ -95,12 +96,42 @@ export async function takeJob(phone: APIRequestContext): Promise<QueueJob> {
 }
 
 export async function makeReady(phone: APIRequestContext, jobId: number): Promise<void> {
-  const address = `/api/jobs/${jobId.toString()}`;
-  const version = readJob(await (await phone.get(address)).json())?.version;
-  const response = await phone.post(`${address}/changes`, {
-    data: { requestNumber: crypto.randomUUID(), change: "ready", version },
+  await changeJob(phone, jobId, "changes", { change: "ready" });
+}
+
+export async function fetchJob(phone: APIRequestContext, jobId: number): Promise<JobWithHistory> {
+  const job = readJob(await (await phone.get(`/api/jobs/${jobId.toString()}`)).json());
+  if (job === undefined) throw new Error("The answer is not a motorcycle");
+  return job;
+}
+
+/** One of the changes that the front desk can make to the job that it sees now. */
+export async function changeJob(
+  phone: APIRequestContext,
+  jobId: number,
+  change: "changes" | "correction" | "cancellation" | "return",
+  data: object = {},
+): Promise<JobWithHistory> {
+  const { version } = await fetchJob(phone, jobId);
+  const response = await phone.post(`/api/jobs/${jobId.toString()}/${change}`, {
+    data: { requestNumber: crypto.randomUUID(), version, ...data },
   });
   expect(response.status()).toBe(200);
+  return fetchJob(phone, jobId);
+}
+
+export async function endAccess(
+  phoneOfWulan: APIRequestContext,
+  { id }: StaffRecord,
+  way: "stop" | "remove",
+): Promise<void> {
+  const response = await phoneOfWulan.post(`/api/staff/${id.toString()}/${way}`, { data: {} });
+  expect(response.status()).toBe(200);
+}
+
+/** The title of a screen. */
+export function title(page: Page, name: string): Locator {
+  return page.getByRole("heading", { level: 1, name, exact: true });
 }
 
 /**

@@ -30,7 +30,7 @@ export function randomFrom(seed: number): Random {
   };
 }
 
-export function pick<Item>(random: Random, items: readonly [Item, ...Item[]]): Item {
+export function pick<Item>(random: Random, items: readonly [Item, ...(readonly Item[])]): Item {
   return items[random(items.length)] ?? items[0];
 }
 

@@ -2,15 +2,19 @@ import {
   isHistoryChange,
   isJobState,
   isOpenState,
+  type CancellationRequest,
+  type CorrectionRequest,
   type JobEvent,
   type JobWithHistory,
   type MechanicChangeRequest,
   type NewJob,
   type QueueJob,
+  type ReturnRequest,
   type StaffJob,
   type StatusChangeRequest,
   type TakeNextRequest,
 } from "../shared/job.ts";
+import type { MechanicField } from "../shared/queue-rules.ts";
 import type { NewStaffMember, StaffRecord } from "../shared/staff-record.ts";
 import {
   isStaffRole,
@@ -43,6 +47,8 @@ export interface QueueAnswer {
   readonly jobIdsToMove: readonly number[];
   /** The mechanics who can get a job. Only the front desk gets them. */
   readonly mechanics: readonly StaffName[];
+  /** The closed jobs that can come back, the newest one first. Only the front desk gets them. */
+  readonly returnableJobs: readonly StaffJob[];
 }
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
@@ -51,9 +57,11 @@ export async function fetchQueue(): Promise<QueueAnswer | undefined> {
   const jobs = readJobs(answer?.body);
   const ids = readProperty(answer?.body, "jobIdsToMove") ?? [];
   const mechanics = readProperty(answer?.body, "mechanics") ?? [];
+  const returnableJobs = readProperty(answer?.body, "returnableJobs") ?? [];
   if (jobs === undefined || !Array.isArray(ids) || !Array.isArray(mechanics)) return undefined;
+  if (!Array.isArray(returnableJobs) || !returnableJobs.every(isStaffJob)) return undefined;
   return ids.every((id) => typeof id === "number") && mechanics.every(isStaffName)
-    ? { jobs, jobIdsToMove: ids, mechanics }
+    ? { jobs, jobIdsToMove: ids, mechanics, returnableJobs }
     : undefined;
 }
 
@@ -213,6 +221,67 @@ export async function changeMechanic(
     : { outcome: "not_saved" };
 }
 
+export type FrontDeskChangeResult =
+  /** "job_changed": another person changed the job first, and this is the new data. */
+  | { readonly outcome: "changed" | "job_changed"; readonly job: JobWithHistory }
+  /** This field needs a different person. */
+  | { readonly outcome: "mechanic_unavailable"; readonly field: MechanicField }
+  | { readonly outcome: "plate_has_open_job"; readonly job: QueueJob }
+  | { readonly outcome: "too_late" | "not_saved" };
+
+/** The job is corrected only if the server says so. */
+export function correctJob(
+  jobId: number,
+  input: CorrectionRequest,
+  staffId: number,
+): Promise<FrontDeskChangeResult> {
+  return sendFrontDeskChange(jobId, "correction", input, staffId);
+}
+
+/** The job is cancelled only if the server says so. */
+export function cancelJob(
+  jobId: number,
+  input: CancellationRequest,
+  staffId: number,
+): Promise<FrontDeskChangeResult> {
+  return sendFrontDeskChange(jobId, "cancellation", input, staffId);
+}
+
+/** The job is open again only if the server says so. */
+export function returnJob(
+  jobId: number,
+  input: ReturnRequest,
+  staffId: number,
+): Promise<FrontDeskChangeResult> {
+  return sendFrontDeskChange(jobId, "return", input, staffId);
+}
+
+async function sendFrontDeskChange(
+  jobId: number,
+  change: "correction" | "cancellation" | "return",
+  input: CorrectionRequest | CancellationRequest | ReturnRequest,
+  staffId: number,
+): Promise<FrontDeskChangeResult> {
+  const answer = await sendChange(`/api/jobs/${jobId.toString()}/${change}`, input, staffId);
+  if (answer?.status === 200) {
+    const job = readJob(answer.body);
+    if (job !== undefined) return { outcome: "changed", job };
+  }
+  if (answer?.status === 409) {
+    const error = readProperty(answer.body, "error");
+    const field = readProperty(answer.body, "field");
+    const job = readProperty(answer.body, "job");
+    const newJob = readJob(job);
+    if (error === "too_late") return { outcome: error };
+    if (error === "job_changed" && newJob !== undefined) return { outcome: error, job: newJob };
+    if (error === "plate_has_open_job" && isQueueJob(job)) return { outcome: error, job };
+    if (error === "mechanic_unavailable") {
+      if (field === "namedMechanic" || field === "repairMechanic") return { outcome: error, field };
+    }
+  }
+  return { outcome: "not_saved" };
+}
+
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
 export async function fetchStaff(): Promise<readonly StaffRecord[] | undefined> {
   const staff = readProperty((await send("/api/staff"))?.body, "staff");
@@ -278,6 +347,9 @@ function sendChange(
     | TakeNextRequest
     | StatusChangeRequest
     | MechanicChangeRequest
+    | CorrectionRequest
+    | CancellationRequest
+    | ReturnRequest
     | NewStaffMember
     | Pick<NewStaffMember, "pin">
     | Record<string, never>,
@@ -335,12 +407,16 @@ function isJobWithHistory(value: unknown): value is JobWithHistory {
 }
 
 function isJobEvent(value: unknown): value is JobEvent {
+  const change = readProperty(value, "change");
   const mechanicName = readProperty(value, "mechanicName");
   return (
     (typeof mechanicName === "string" || mechanicName === null) &&
     typeof readProperty(value, "time") === "string" &&
     typeof readProperty(value, "staffName") === "string" &&
-    isHistoryChange(readProperty(value, "change"))
+    isHistoryChange(change) &&
+    (change !== "plate_corrected" ||
+      (typeof readProperty(value, "oldPlate") === "string" &&
+        typeof readProperty(value, "newPlate") === "string"))
   );
 }
 

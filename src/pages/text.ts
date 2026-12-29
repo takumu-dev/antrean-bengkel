@@ -86,6 +86,7 @@ export const text = {
     saved: (plate: string) => `${plate} sudah tersimpan.`,
     onlyFor: (mechanic: string) => `Untuk ${mechanic}`,
     repairedBy: (mechanic: string) => `Mekanik: ${mechanic}`,
+    returnable: "Bisa dikembalikan",
   },
 
   myWork: {
@@ -138,7 +139,12 @@ export const text = {
     notSaved: (plate: string) =>
       `Status ${plate} belum tersimpan. Periksa koneksi internet, lalu coba lagi.`,
     alreadyCollected: "Motor ini sudah diambil pelanggan.",
+    returnToQueue: "Kembalikan ke antrean",
     backToReady: "Kembalikan ke Siap diambil",
+    returnQuestion: (plate: string, status: string) =>
+      `${plate} sudah ada di antrean dengan status "${status}". Tetap kembalikan?`,
+    yesReturn: "Ya, kembalikan",
+    tooLateToReturn: "Motor ini tidak bisa dikembalikan lagi. Tambahkan motor ini sekali lagi.",
     nameDeleted: "Nama sudah dihapus",
     namedMechanic: "Mekanik yang diminta",
     repairMechanic: "Dikerjakan oleh",
@@ -147,12 +153,16 @@ export const text = {
     correct: "Perbaiki data",
     cancel: "Batalkan",
     cancelQuestion: (plate: string) =>
-      `Yakin mau membatalkan ${plate}? Pembatalan tidak bisa diubah lagi.`,
+      `Yakin mau membatalkan ${plate}? Motor ini bisa dikembalikan ke antrean sampai akhir hari ini.`,
     yesCancel: "Ya, batalkan",
     noCancel: "Tidak",
     history: "Riwayat",
     added: "Motor ditambahkan",
     corrected: "Data diperbaiki",
+    plateCorrected: (oldPlate: string, newPlate: string) =>
+      `Nomor plat diubah dari ${oldPlate} ke ${newPlate}`,
+    nameCorrected: "Nama pelanggan diubah",
+    returned: "Dikembalikan ke antrean",
     readyUndone: "Siap diambil diurungkan",
   },
 

@@ -1,13 +1,12 @@
-import type { HistoryChange, JobState } from "../../shared/job.ts";
+import type { JobState, PlatesOfChange } from "../../shared/job.ts";
 import type { StaffName } from "../../shared/staff.ts";
 
-export interface JobEvent {
+export type JobEvent = PlatesOfChange & {
   readonly time: Date;
   readonly staffName: string;
-  readonly change: HistoryChange;
   /** The new mechanic after a change of the mechanic. `null` is "no named mechanic". */
   readonly mechanicName: string | null;
-}
+};
 
 /** The data that a person types for a job. */
 export interface JobInput {

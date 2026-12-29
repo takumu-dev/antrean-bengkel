@@ -39,6 +39,7 @@ test("the queue shows the open jobs by status, and the number in front of each w
     "Dikerjakan (2)",
     "Menunggu suku cadang (1)",
     "Menunggu (6)",
+    "Bisa dikembalikan",
   ]);
   // The same queue as the example of section 5.2 of the specification.
   const waiting = page.getByRole("region", { name: "Menunggu (6)" }).getByRole("link");
@@ -160,6 +161,11 @@ test("the front desk corrects a job", async ({ page }) => {
   await expect(page.getByText("Ganti ban depan")).toBeVisible();
   await expect(page.getByText("Tidak ada motor di depan")).toBeVisible();
   await expect(page.getByText("Data diperbaiki")).toBeVisible();
+
+  await page.getByRole("link", { name: "Perbaiki data" }).click();
+  await page.getByLabel("Nomor plat").fill("B 3817 KTX");
+  await page.getByRole("button", { name: "Simpan" }).click();
+  await expect(page.getByText("Nomor plat diubah dari B 3817 KTR ke B 3817 KTX")).toBeVisible();
 });
 
 test("a correction to a status in repair needs a repair mechanic", async ({ page }) => {
@@ -186,6 +192,28 @@ test("the front desk cancels a job only after a question", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Ya, batalkan" }).click();
   await expect(page.getByRole("status")).toHaveText("Dibatalkan");
   await expect(page.getByRole("link", { name: "Perbaiki data" })).toBeHidden();
+});
+
+test("the front desk returns a cancelled job and a collected job from the list", async ({
+  page,
+}) => {
+  await signInAs(page, "Meja depan");
+  const list = page.getByRole("region", { name: "Bisa dikembalikan" });
+  await expect(list.getByRole("link")).toHaveText([/^B 5018 GPE/, /^F 2943 HIS/]);
+  await list.getByRole("link", { name: "B 5018 GPE" }).click();
+  await page.getByRole("button", { name: "Kembalikan ke Siap diambil" }).click();
+  await expect(page.getByRole("status")).toHaveText("Siap diambil");
+
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await job(page, "N 2718 EKA").click();
+  await page.getByRole("button", { name: "Batalkan" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Ya, batalkan" }).click();
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await expect(list.getByRole("link")).toHaveText([/^N 2718 EKA/, /^F 2943 HIS/]);
+  await list.getByRole("link", { name: "N 2718 EKA" }).click();
+  await page.getByRole("button", { name: "Kembalikan ke antrean" }).click();
+  await expect(page.getByRole("status")).toHaveText("Menunggu suku cadang");
+  await expect(page.getByText("Dikembalikan ke antrean")).toBeVisible();
 });
 
 test("a mechanic takes the oldest permitted job, and confirms a second one", async ({ page }) => {
@@ -460,6 +488,30 @@ test("the owner moves the motorcycles of a removed mechanic on the page of this 
   await expect(page.getByRole("listitem").last()).toContainText("Wulan");
 });
 
+test("a motorcycle of a removed mechanic needs a different one when it comes back", async ({
+  page,
+}) => {
+  await signInAs(page, "Pemilik");
+  await job(page, "B 5739 UZH").click();
+  await page.getByRole("button", { name: "Batalkan" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Ya, batalkan" }).click();
+  await page.getByRole("link", { name: "Karyawan" }).click();
+  await page.getByRole("link", { name: /^Joko/ }).click();
+  await page.getByRole("button", { name: "Hapus karyawan" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Ya, hapus" }).click();
+  await page.getByRole("link", { name: "Antrean" }).click();
+  await job(page, "B 5739 UZH").click();
+  await page.getByRole("button", { name: "Kembalikan ke antrean" }).click();
+  await expect(page.locator(".error")).toHaveText(
+    "Mekanik ini tidak bisa dipilih lagi. Pilih mekanik lain.",
+  );
+  await page.getByLabel("Mekanik yang diminta").selectOption("Siapa saja");
+  await page.getByRole("button", { name: "Kembalikan ke antrean" }).click();
+
+  await expect(page.getByText("Menunggu", { exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").last()).toContainText("Mekanik yang diminta: Siapa saja");
+});
+
 test("on the TV, the widest plates do not touch their status", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signInAs(page, "Meja depan");
@@ -530,6 +582,7 @@ const screens = [
   "#/front-desk/queue",
   "#/front-desk/add",
   "#/front-desk/job/888",
+  "#/front-desk/job/882",
   "#/front-desk/correct/885",
   "#/front-desk/qr/888",
   "#/mechanic/my-work",
