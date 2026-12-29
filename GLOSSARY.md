@@ -45,10 +45,24 @@ because the customer asked for them. A job can have no named mechanic.
 **Repair mechanic**: The mechanic who does the repair. The job gets this name
 when a mechanic takes it. This is not always the named mechanic.
 
+**Job to move**: A job that needs another mechanic, because its mechanic is
+stopped or removed. This is a waiting job with that named mechanic, or a job in
+repair or waiting for parts with that repair mechanic.
+
 ## Access
 
 **Staff member**: A person who works in the shop and can sign in. Each one has
 one or more roles: owner, front desk, mechanic.
+
+**Active staff member**: A staff member whom the owner did not remove. A person
+whose sign-in is stopped is still active.
+
+**Stop sign-in**: The end of all sign-ins of one person. The old PIN does not work
+any more, until the owner sets a new one. The code calls the result
+`accessStopped`.
+
+**Removal**: The access of the person stops, and the name leaves the lists of
+active staff. It is complete when no job to move is left.
 
 **PIN**: The 6 digits that a staff member types to sign in.
 
@@ -57,7 +71,8 @@ It ends after 30 days, or when the person signs out. The code calls it a
 `session`. _Avoid_: login.
 
 **Lock**: The time of 15 minutes in which the server refuses each PIN for one
-name, or each sign-in from one internet address, after too many wrong tries.
+name, or each sign-in from one internet address, after too many wrong tries. A
+new PIN opens the lock of the name.
 
 **Setup code**: A code that gives an owner a PIN. The operator makes it with a
 command. It works one time and stops after 24 hours.

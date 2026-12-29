@@ -2,10 +2,11 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { QueueJob } from "../shared/job.ts";
 import { formatPlate } from "../shared/plate.ts";
-import { canTakeJobs, isFrontDesk, type StaffMember } from "../shared/staff.ts";
+import { canTakeJobs, isFrontDesk, isOwner, type StaffMember } from "../shared/staff.ts";
 import { permittedChanges } from "../shared/status-rules.ts";
 import { saveNewJob, setUpOwner, signIn, signOut, type SignInResult } from "./api.ts";
 import { ignoreTaps } from "./ignore-taps.ts";
+import { ManageStaff, isStaffAddress, staffAddress } from "./manage-staff.tsx";
 import { JobDetail } from "./screens/job-detail.tsx";
 import { AddJob } from "./screens/job-form.tsx";
 import { MyWork, TakenMessage } from "./screens/my-work.tsx";
@@ -31,7 +32,7 @@ const myWorkAddress = "#/my-work";
 const jobAddressStart = "#/job/";
 /** The operator gives this address, together with a setup code. No page has a link to it. */
 const setupAddress = "#/setup";
-const mechanicScreens = { "my-work": myWorkAddress, queue: queueAddress } as const;
+const mainScreens = { "my-work": myWorkAddress, queue: queueAddress, staff: staffAddress } as const;
 const lastNameKey = "lastName";
 
 function jobAddress(jobId: number): string {
@@ -64,6 +65,8 @@ export function StaffApp(): JSX.Element {
         return text.signIn.wrongNameOrPin;
       case "locked":
         return text.signIn.locked(formatEndOfWait(result.lockEnd));
+      case "address_locked":
+        return text.signIn.addressLocked(formatEndOfWait(result.lockEnd));
       case "wrong_code":
         return text.setup.wrongCode;
       case "name_taken":
@@ -146,6 +149,13 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
   const canAdd = isFrontDesk(person);
   const canTake = canTakeJobs(person);
   const isMyWork = canTake && address === myWorkAddress;
+  const canManageStaff = isOwner(person);
+  const isStaff = canManageStaff && isStaffAddress(address);
+  const screens = [
+    ...(canTake ? (["my-work"] as const) : []),
+    "queue" as const,
+    ...(canManageStaff ? (["staff"] as const) : []),
+  ];
   const take = useTakeNext(person, queue, isMyWork);
   const jobId = readJobId(address);
   const messages = [
@@ -192,6 +202,15 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
             change={change}
             isSaving={isSaving}
             onSaving={saveOn(myWorkAddress)}
+          />
+        ) : isStaff ? (
+          <ManageStaff
+            owner={person}
+            address={address}
+            queue={queue}
+            jobAddress={jobAddress}
+            isSaving={isSaving}
+            onSaving={saveOn(address)}
           />
         ) : canAdd && address === addAddress ? (
           <AddScreen
@@ -252,11 +271,11 @@ function SignedInApp({ person, onSignedOut }: SignedInAppProps): JSX.Element {
             </p>
           )}
         </div>
-        {canTake && (
+        {screens.length > 1 && (
           <Navigation
-            screens={["my-work", "queue"]}
-            current={isMyWork ? "my-work" : "queue"}
-            addressOf={(screen) => mechanicScreens[screen]}
+            screens={screens}
+            current={isMyWork ? "my-work" : isStaff ? "staff" : "queue"}
+            addressOf={(screen) => mainScreens[screen]}
           />
         )}
       </div>
@@ -274,6 +293,7 @@ function QueueScreen({ queue, canAdd }: QueueScreenProps): JSX.Element {
   return (
     <Queue
       jobs={queue.data.jobs}
+      jobsToMove={queue.data.jobsToMove}
       addAddress={canAdd ? addAddress : undefined}
       jobAddress={jobAddress}
     />

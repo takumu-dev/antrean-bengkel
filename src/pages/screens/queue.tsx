@@ -5,6 +5,7 @@ import { formatPlate } from "../../shared/plate.ts";
 import { numberInFront } from "../../shared/queue-rules.ts";
 import { text } from "../text.ts";
 import type { Job } from "./job.ts";
+import { JobsToMove } from "./jobs-to-move.tsx";
 
 /** The part of a job that a card shows. */
 type CardJob = Pick<
@@ -14,14 +15,17 @@ type CardJob = Pick<
 
 interface QueueProps {
   readonly jobs: readonly CardJob[];
+  /** The numbers of the jobs that need another mechanic. A mechanic does not get them. */
+  readonly jobsToMove?: readonly number[];
   /** Only the front desk and the owner can add a job. */
   readonly addAddress: string | undefined;
-  /** Without this function, the cards are not links. */
-  readonly jobAddress?: (jobId: number) => string;
+  readonly jobAddress: (jobId: number) => string;
 }
 
-export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element {
+export function Queue(props: QueueProps): JSX.Element {
+  const { jobs, jobsToMove = [], addAddress, jobAddress } = props;
   const groupsRef = useRef<HTMLDivElement>(null);
+  const jobsOfNotice = jobs.filter(({ id }) => jobsToMove.includes(id));
   const groups = openStates.map((status) => {
     const groupJobs = jobs.filter((job) => job.status === status);
     return { status, groupJobs, title: text.queue.group(text.status[status], groupJobs.length) };
@@ -37,6 +41,13 @@ export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element
           </a>
         )}
       </div>
+      {jobsOfNotice.length > 0 && (
+        // The jobs of a stopped mechanic can stay here for days, so a person can close the notice.
+        <details open class="notice">
+          <summary>{text.queue.group(text.staff.jobsToMove, jobsOfNotice.length)}</summary>
+          <JobsToMove jobs={jobsOfNotice} jobAddress={jobAddress} />
+        </details>
+      )}
       {/* The groups are below each other on a phone, and the last group can be far down. */}
       <div class="status-buttons">
         {groups.map(({ status, groupJobs, title }) => (
@@ -64,7 +75,7 @@ export function Queue({ jobs, addAddress, jobAddress }: QueueProps): JSX.Element
                   key={job.id}
                   job={job}
                   inFront={numberInFront(job, jobs)}
-                  address={jobAddress?.(job.id)}
+                  address={jobAddress(job.id)}
                 />
               ))}
             </section>
@@ -78,12 +89,12 @@ interface JobCardProps {
   readonly job: CardJob;
   /** `null` if the job does not wait. */
   readonly inFront: number | null;
-  readonly address: string | undefined;
+  readonly address: string;
 }
 
 function JobCard({ job, inFront, address }: JobCardProps): JSX.Element {
-  const content = (
-    <>
+  return (
+    <a class="card small" href={address}>
       <span class="plate-and-name">
         <strong class="plate">{formatPlate(job.plate)}</strong>
         <span class="name">{job.customerName}</span>
@@ -98,13 +109,6 @@ function JobCard({ job, inFront, address }: JobCardProps): JSX.Element {
           {job.namedMechanic !== null && ` · ${text.queue.onlyFor(job.namedMechanic.name)}`}
         </span>
       )}
-    </>
-  );
-  return address === undefined ? (
-    <article class="card small">{content}</article>
-  ) : (
-    <a class="card small" href={address}>
-      {content}
     </a>
   );
 }

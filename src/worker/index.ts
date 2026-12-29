@@ -7,14 +7,19 @@ import {
 } from "../shared/job.ts";
 import { hasPlateLength, normalizePlate } from "../shared/plate.ts";
 import { isEasyPin, isPin } from "../shared/pin.ts";
+import type { NewStaffMember } from "../shared/staff-record.ts";
 import {
   canTakeJobs,
   isFrontDesk,
+  isOwner,
+  isStaffRole,
   longestStaffName,
   staffIdHeader,
+  staffRoles,
   type SetupRequest,
   type SignInRequest,
   type StaffMember,
+  type StaffRole,
 } from "../shared/staff.ts";
 import {
   findSender,
@@ -27,6 +32,15 @@ import {
   type SignInResult,
 } from "./access.ts";
 import { addJob, changeJob, findJob, listOpenJobs, takeNext } from "./jobs.ts";
+import {
+  addStaff,
+  findJobsToMove,
+  listStaff,
+  removeStaff,
+  setPin,
+  stopAccess,
+  type ChangeStaffResult,
+} from "./staff.ts";
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -81,9 +95,23 @@ async function answerStaff(
     if (request.method === "GET") return answerJob(env, Number(jobId));
     return methodNotAllowed("GET");
   }
+  const [, staffId, staffChange] =
+    /^\/api\/staff\/(\d{1,15})\/(pin|stop|remove)$/.exec(pathname) ?? [];
+  if (staffId !== undefined) {
+    if (!isOwner(sender)) return failure(403, "not_permitted");
+    if (request.method !== "POST") return methodNotAllowed("POST");
+    if (staffChange === "pin") return answerNewPin(request, env, phone, Number(staffId));
+    const endAccess = staffChange === "stop" ? stopAccess : removeStaff;
+    return answerStaffChange(await endAccess(env.DB, Number(staffId), phone, new Date()));
+  }
   switch (pathname) {
+    case "/api/staff":
+      if (!isOwner(sender)) return failure(403, "not_permitted");
+      if (request.method === "GET") return Response.json({ staff: await listStaff(env.DB) });
+      if (request.method === "POST") return answerNewStaffMember(request, env, phone);
+      return methodNotAllowed("GET, POST");
     case "/api/jobs":
-      if (request.method === "GET") return Response.json({ jobs: await listOpenJobs(env.DB) });
+      if (request.method === "GET") return answerQueue(env, sender);
       if (request.method === "POST") return answerNewJob(request, env, sender);
       return methodNotAllowed("GET, POST");
     case "/api/jobs/take-next":
@@ -122,6 +150,7 @@ function answerSignInResult(request: Request, result: SignInResult | SetupResult
     case "wrong_name_or_pin":
       return failure(401, result.outcome);
     case "locked":
+    case "address_locked":
       return Response.json({ error: result.outcome, lockEnd: result.lockEnd }, { status: 429 });
     case "wrong_code":
       return failure(403, result.outcome);
@@ -161,6 +190,54 @@ function readPhone(request: Request): Phone {
     // Cloudflare sets this header, and a visitor cannot change it.
     internetAddress: request.headers.get("CF-Connecting-IP") ?? "unknown",
   };
+}
+
+async function answerQueue(env: Env, sender: StaffMember): Promise<Response> {
+  const jobs = await listOpenJobs(env.DB);
+  // Only the front desk can give a job to another mechanic. A mechanic does not get this list.
+  if (!isFrontDesk(sender)) return Response.json({ jobs });
+  const jobsToMove = await findJobsToMove(env.DB, jobs);
+  return Response.json({ jobs, jobsToMove: jobsToMove.map(({ id }) => id) });
+}
+
+async function answerNewStaffMember(request: Request, env: Env, phone: Phone): Promise<Response> {
+  const input = await readNewStaffMember(request);
+  if (input === undefined) return failure(400, "wrong_data");
+
+  const result = await addStaff(env, input, phone, new Date());
+  switch (result.outcome) {
+    case "saved":
+      return Response.json(result.person, { status: 201 });
+    case "name_taken":
+      return failure(409, result.outcome);
+    case "not_signed_in":
+      return failure(401, result.outcome);
+  }
+}
+
+async function answerNewPin(
+  request: Request,
+  env: Env,
+  phone: Phone,
+  staffId: number,
+): Promise<Response> {
+  const body = await readBody(request);
+  const pin = body && readNewPin(body);
+  if (pin === undefined) return failure(400, "wrong_data");
+  return answerStaffChange(await setPin(env, staffId, pin, phone, new Date()));
+}
+
+function answerStaffChange(result: ChangeStaffResult): Response {
+  switch (result.outcome) {
+    case "changed":
+      return Response.json(result.person);
+    case "last_owner":
+      return failure(409, result.outcome);
+    case "unknown_person":
+      return failure(404, result.outcome);
+    case "not_signed_in":
+      return failure(401, result.outcome);
+  }
 }
 
 async function answerNewJob(request: Request, env: Env, sender: StaffMember): Promise<Response> {
@@ -242,6 +319,31 @@ async function readSetupRequest(request: Request): Promise<SetupRequest | undefi
 function readNameAndPin(body: object): SignInRequest | undefined {
   const [name, pin] = [readText(body, "name"), readText(body, "pin")];
   return hasLength(name, longestStaffName) && isPin(pin) ? { name, pin } : undefined;
+}
+
+/** Returns `undefined` if a value is missing or wrong. */
+async function readNewStaffMember(request: Request): Promise<NewStaffMember | undefined> {
+  const body = await readBody(request);
+  if (body === undefined) return undefined;
+  const [name, pin, roles] = [readText(body, "name"), readNewPin(body), readRoles(body)];
+  const requestNumber = readText(body, "requestNumber");
+  if (!hasLength(name, longestStaffName) || pin === undefined || roles === undefined) {
+    return undefined;
+  }
+  return isRequestNumber(requestNumber) ? { name, roles, pin, requestNumber } : undefined;
+}
+
+/** Returns `undefined` if there is no PIN, or if an attacker would try it first. */
+function readNewPin(body: object): string | undefined {
+  const pin = readText(body, "pin");
+  return isPin(pin) && !isEasyPin(pin) ? pin : undefined;
+}
+
+/** Returns `undefined` if there is no role, or an unknown one. */
+function readRoles(body: object): readonly StaffRole[] | undefined {
+  const values: unknown = "roles" in body ? body.roles : undefined;
+  if (!Array.isArray(values) || values.length === 0 || !values.every(isStaffRole)) return undefined;
+  return staffRoles.filter((role) => values.includes(role));
 }
 
 /** Returns `undefined` if a value is missing or wrong. */

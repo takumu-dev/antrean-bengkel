@@ -1,13 +1,19 @@
 import { isOpenState, type JobState, type StatusChange } from "../../shared/job.ts";
-import { jobsToTake } from "../../shared/queue-rules.ts";
+import { jobsToTake, needsMechanic } from "../../shared/queue-rules.ts";
+import type { StaffRecord } from "../../shared/staff-record.ts";
 import type { StaffName } from "../../shared/staff.ts";
 import { statusAfter } from "../../shared/status-rules.ts";
 import type { Job, JobEvent, JobInput } from "../screens/job.ts";
 import type { Correction } from "../screens/job-form.tsx";
 import type { DayReport } from "../screens/report.tsx";
 import { dayOf } from "../screens/shop-time.ts";
-import type { StaffMember } from "../screens/staff-member.ts";
-import { sampleJobs, sampleNow, sampleReports, sampleStaff } from "./sample-data.ts";
+import {
+  sampleJobs,
+  sampleNow,
+  sampleReports,
+  sampleStaff,
+  type SampleStaffMember,
+} from "./sample-data.ts";
 
 /**
  * The data of the sample screens. It exists only in the memory of the page, so a reload brings the
@@ -15,7 +21,8 @@ import { sampleJobs, sampleNow, sampleReports, sampleStaff } from "./sample-data
  */
 export interface SampleShop {
   readonly jobs: readonly Job[];
-  readonly staff: readonly StaffMember[];
+  /** Also the removed people. */
+  readonly staff: readonly SampleStaffMember[];
   readonly tvCode: string;
 }
 
@@ -137,10 +144,20 @@ export function reportOf(shop: SampleShop, day: string): DayReport {
   };
 }
 
+/** The active staff, and each removed person whom a job still needs. */
+export function staffRecordsOf({ staff, jobs }: SampleShop): readonly StaffRecord[] {
+  return staff
+    .map((member) => ({
+      ...member,
+      jobsToMove: member.accessStopped ? jobs.filter((job) => needsMechanic(job, member.id)) : [],
+    }))
+    .filter(({ isRemoved, jobsToMove }) => !isRemoved || jobsToMove.length > 0);
+}
+
 export function changeStaffMember(
   shop: SampleShop,
   id: number,
-  change: Partial<StaffMember>,
+  change: Partial<SampleStaffMember>,
 ): SampleShop {
   return {
     ...shop,

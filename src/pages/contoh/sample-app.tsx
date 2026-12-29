@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isOpenState, type StatusChange } from "../../shared/job.ts";
 import { jobInRepairOf } from "../../shared/queue-rules.ts";
+import { isLastOwner } from "../../shared/staff-record.ts";
 import type { StaffRole } from "../../shared/staff.ts";
 import { needsQuestion, permittedChanges } from "../../shared/status-rules.ts";
 import { Customer } from "../screens/customer.tsx";
@@ -43,6 +44,7 @@ import {
   nextJobId,
   nextJobOf,
   reportOf,
+  staffRecordsOf,
   takeNext,
   type SampleShop,
 } from "./sample-shop.ts";
@@ -172,7 +174,8 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
     .filter((member) => member.roles.includes("mechanic") && !member.accessStopped)
     .map(({ id, name }) => ({ id, name }));
   const job = shop.jobs.find(({ id }) => id === Number(value));
-  const member = shop.staff.find(({ id }) => id === Number(value));
+  const staff = staffRecordsOf(shop);
+  const member = staff.find(({ id }) => id === Number(value));
 
   function addressOf(newScreen: StaffScreen, newValue?: number | string): string {
     return staffAddress(role, newScreen, newValue);
@@ -197,6 +200,9 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
   const queue = (
     <Queue
       jobs={shop.jobs}
+      jobsToMove={
+        isFrontDesk ? staff.flatMap(({ jobsToMove }) => jobsToMove.map(({ id }) => id)) : []
+      }
       addAddress={isFrontDesk ? addressOf("add") : undefined}
       jobAddress={jobAddress}
     />
@@ -328,26 +334,30 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
     case "staff":
       return (
         <StaffList
-          staff={shop.staff}
+          staff={staff}
           addAddress={addressOf("add-staff")}
           memberAddress={(id) => addressOf("staff-member", id)}
-          tvAddress={`${window.location.host}/tv/${shop.tvCode}`}
-          openTvAddress={tvAddress}
-          onNewTvAddress={() => {
-            changeShop(newTvCode);
+          tv={{
+            address: `${window.location.host}/tv/${shop.tvCode}`,
+            openAddress: tvAddress,
+            onNewAddress: () => {
+              changeShop(newTvCode);
+            },
           }}
         />
       );
     case "add-staff":
       return (
         <AddStaff
-          usedNames={shop.staff.map(({ name }) => name)}
+          usedNames={shop.staff.filter(({ isRemoved }) => !isRemoved).map(({ name }) => name)}
           onAdd={({ name, roles }) => {
             changeShop((old) => {
               const id = Math.max(...old.staff.map((other) => other.id)) + 1;
-              return { ...old, staff: [...old.staff, { id, name, roles, accessStopped: false }] };
+              const person = { id, name, roles, accessStopped: false, isRemoved: false };
+              return { ...old, staff: [...old.staff, person] };
             });
             window.location.replace(addressOf("staff"));
+            return "saved";
           }}
         />
       );
@@ -356,22 +366,26 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
       return (
         <StaffDetail
           member={member}
-          isLastOwner={
-            member.roles.includes("owner") &&
-            shop.staff.filter(({ roles }) => roles.includes("owner")).length === 1
-          }
+          isLastOwner={isLastOwner(member, staff)}
+          isSelf={member.id === person.id}
+          jobAddress={jobAddress}
           onNewPin={() => {
             changeShop((old) => changeStaffMember(old, member.id, { accessStopped: false }));
+            return true;
           }}
           onStopAccess={() => {
             changeShop((old) => changeStaffMember(old, member.id, { accessStopped: true }));
+            return true;
           }}
           onRemove={() => {
-            changeShop((old) => ({
-              ...old,
-              staff: old.staff.filter(({ id }) => id !== member.id),
-            }));
-            window.location.replace(addressOf("staff"));
+            const removed = { accessStopped: true, isRemoved: true };
+            const next = changeStaffMember(shop, member.id, removed);
+            changeShop((old) => changeStaffMember(old, member.id, removed));
+            // The page shows the jobs that still need this person.
+            if (!staffRecordsOf(next).some(({ id }) => id === member.id)) {
+              window.location.replace(addressOf("staff"));
+            }
+            return true;
           }}
         />
       );

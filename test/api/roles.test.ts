@@ -39,6 +39,8 @@ async function prepareJob(...changes: readonly StatusChange[]): Promise<number> 
 
 const newJob = { plate: "D1234ABC", customerName: "Bu Tuti", problem: "Ganti oli" };
 
+const newPerson = { name: "Sari", roles: ["owner"], pin: "482915" };
+
 interface Action {
   readonly name: string;
   readonly permitted: readonly StaffRole[];
@@ -92,6 +94,36 @@ const actions: readonly Action[] = [
     permitted: deskRoles,
     mechanicAtFrontDesk: true,
     run: async (staffId) => change(staffId, "collected", await prepareJob("ready")),
+  },
+  {
+    name: "see the staff",
+    permitted: ["owner"],
+    mechanicAtFrontDesk: false,
+    run: (staffId) => fetchAs(staffId, "/api/staff"),
+  },
+  {
+    name: "add a person",
+    permitted: ["owner"],
+    mechanicAtFrontDesk: false,
+    run: (staffId) => post(staffId, "/api/staff", newPerson),
+  },
+  {
+    name: "set a new PIN",
+    permitted: ["owner"],
+    mechanicAtFrontDesk: false,
+    run: (staffId) => post(staffId, "/api/staff/4/pin", { pin: newPerson.pin }),
+  },
+  {
+    name: "stop a sign-in",
+    permitted: ["owner"],
+    mechanicAtFrontDesk: false,
+    run: (staffId) => post(staffId, "/api/staff/4/stop"),
+  },
+  {
+    name: "remove a person",
+    permitted: ["owner"],
+    mechanicAtFrontDesk: false,
+    run: (staffId) => post(staffId, "/api/staff/4/remove"),
   },
 ];
 

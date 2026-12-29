@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { jobsToTake, numberInFront, type Place } from "../../src/shared/queue-rules.ts";
+import {
+  jobsToTake,
+  needsMechanic,
+  numberInFront,
+  type Place,
+} from "../../src/shared/queue-rules.ts";
 import { pick, randomFrom, randomQueue, type Random } from "./random-queue.ts";
 
 const budi = 1;
@@ -97,4 +102,23 @@ describe("in 500 random queues", () => {
       }
     });
   });
+});
+
+test("a job needs its named mechanic while it waits, and its repair mechanic during the repair", () => {
+  const job = { id: 1, namedMechanic: { id: budi }, repairMechanic: { id: andi } };
+  const states = [
+    ["waiting", true, false],
+    ["in_repair", false, true],
+    ["waiting_for_parts", false, true],
+    ["ready", false, false],
+    ["collected", false, false],
+    ["cancelled", false, false],
+  ] as const;
+
+  for (const [status, needsBudi, needsAndi] of states) {
+    expect(needsMechanic({ ...job, status }, budi), status).toBe(needsBudi);
+    expect(needsMechanic({ ...job, status }, andi), status).toBe(needsAndi);
+  }
+  const free = { id: 1, namedMechanic: null, repairMechanic: null };
+  expect(needsMechanic({ ...free, status: "waiting" }, budi)).toBe(false);
 });

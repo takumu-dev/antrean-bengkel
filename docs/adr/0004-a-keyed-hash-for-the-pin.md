@@ -15,9 +15,15 @@ A lock protects against tries through the internet:
 
 - Five wrong PINs in sequence lock the name for 15 minutes. The sequence ends
   with a correct PIN, or one day after its first wrong PIN.
+- A new PIN from the owner opens the lock of the name, so that the person can
+  work immediately. The tries before it tell an attacker nothing about the new
+  PIN.
 - 30 wrong tries in 15 minutes lock the internet address for 15 minutes. All
   IPv6 addresses with the same first 64 bits count as one address, because one
-  connection has all of them.
+  connection has all of them. A new PIN does not open this lock, because it
+  protects all names. The answer of the server says which lock it is, so that
+  the person knows that a different network helps. This gives an attacker only
+  what they know from their own tries.
 - The server counts a try before it checks the PIN. Many tries at the same moment
   thus cannot pass the lock.
 
@@ -32,7 +38,8 @@ A lock protects against tries through the internet:
   attacker can do this for each name at the same time. The app refuses easy PINs,
   because an attacker tries them first.
 - **A person can lock the name of another person** with five wrong PINs. Phones
-  that are signed in continue to work, so only a new sign-in must wait.
+  that are signed in continue to work, so only a new sign-in must wait. The owner
+  can end the wait with a new PIN.
 - **A new secret makes all PINs invalid.** People who are signed in stay signed
   in. The owner sets their own PIN again with a setup code.
 

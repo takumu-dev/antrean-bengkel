@@ -16,7 +16,7 @@ function readOrigin(): string {
   return baseURL;
 }
 
-async function signInWith(phone: APIRequestContext, name: Name): Promise<void> {
+async function signInWith(phone: APIRequestContext, name: string): Promise<void> {
   const response = await phone.post("/api/sign-in", {
     headers: { Origin: readOrigin() },
     data: { name, pin: samplePin },
@@ -30,7 +30,7 @@ export function signIn(page: Page, name: Name): Promise<void> {
 }
 
 /** A phone that sends requests without a page. */
-export async function newPhone(name: Name, origin = readOrigin()): Promise<APIRequestContext> {
+export async function newPhone(name: string, origin = readOrigin()): Promise<APIRequestContext> {
   const phone = await requests.newContext({
     baseURL: origin,
     extraHTTPHeaders: { Origin: origin },

@@ -392,6 +392,37 @@ test("the owner adds and removes a staff member", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Seno" })).toBeHidden();
 });
 
+test("the removal of a mechanic is complete when the front desk moved all jobs", async ({
+  page,
+}) => {
+  await signInAs(page, "Pemilik");
+  await page.getByRole("link", { name: "Karyawan" }).click();
+  await page.getByRole("link", { name: /^Joko/ }).click();
+  await page.getByRole("button", { name: "Hapus karyawan" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Ya, hapus" }).click();
+  await expect(page.getByText("Penghapusan selesai setelah semua motor")).toBeVisible();
+
+  await page.getByRole("link", { name: "Antrean" }).click();
+  const notice = page.getByRole("group");
+  await expect(notice).toContainText("Motor yang masih perlu mekanik lain");
+  for (let left = await notice.getByRole("link").count(); left > 0; left -= 1) {
+    await expect(notice.getByRole("link")).toHaveCount(left);
+    const isWaiting = (await notice.getByRole("link").first().textContent())?.includes("Untuk");
+    await notice.getByRole("link").first().click();
+    await page.getByRole("link", { name: "Perbaiki data" }).click();
+    if (isWaiting === true) {
+      await page.getByLabel("Mekanik yang diminta").selectOption("Siapa saja");
+    } else {
+      await page.getByLabel("Dikerjakan oleh").selectOption("Agus");
+    }
+    await page.getByRole("button", { name: "Simpan" }).click();
+    await page.getByRole("link", { name: "Antrean" }).click();
+  }
+  await expect(notice).toBeHidden();
+  await page.getByRole("link", { name: "Karyawan" }).click();
+  await expect(page.getByRole("link", { name: /^Joko/ })).toBeHidden();
+});
+
 test("on the TV, the widest plates do not touch their status", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signInAs(page, "Meja depan");
