@@ -266,13 +266,29 @@ test("a mechanic with a job in repair gets a question before they continue a dif
   expect(question.status).toBe(409);
   expect(await question.json()).toMatchObject({
     error: "has_job_in_repair",
-    job: { id: 3, plate: "AG5540YV" },
+    jobs: [{ id: 3, plate: "AG5540YV" }],
   });
   expect(await readChanges(1)).toEqual(["added", "in_repair", "waiting_for_parts"]);
 
   const answer = await change(1, "in_repair", agus, { version: 3, acceptsOneMore: true });
   expect(answer.status).toBe(200);
   expect(await readChanges(1)).toHaveLength(4);
+});
+
+test("the question has all jobs in repair of the mechanic, but not the job that they continue", async () => {
+  await take(agus);
+  await changeAll(1, 2, [["waiting_for_parts", agus]]);
+  await take(agus);
+  await take(rian);
+  await take(agus);
+
+  const jobs = await fetchOpenJobs();
+  const jobsOfAgus = jobs.filter(
+    ({ status, repairMechanic }) => status === "in_repair" && repairMechanic?.id === agus,
+  );
+  expect(jobsOfAgus).toHaveLength(2);
+  const question = await change(1, "in_repair", agus, { version: 3 });
+  expect(await question.json()).toEqual({ error: "has_job_in_repair", jobs: jobsOfAgus });
 });
 
 test("there is no question without a job in repair of the same mechanic", async () => {

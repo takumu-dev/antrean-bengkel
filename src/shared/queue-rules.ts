@@ -28,12 +28,12 @@ export function numberInFront(job: Place, jobs: readonly Place[]): number | null
   ).length;
 }
 
-/** The job that this mechanic does now. A job that waits for parts is not one, because they are free. */
-export function jobInRepairOf<Job extends Work>(
+/** The jobs that this mechanic does now. A job that waits for parts is not one, because they are free. */
+export function jobsInRepairOf<Job extends Work>(
   mechanicId: number,
   jobs: readonly Job[],
-): Job | undefined {
-  return jobs.find(
+): readonly Job[] {
+  return jobs.filter(
     ({ status, repairMechanic }) => status === "in_repair" && repairMechanic?.id === mechanicId,
   );
 }

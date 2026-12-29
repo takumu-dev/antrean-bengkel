@@ -153,7 +153,7 @@ test("if only jobs for other mechanics wait, the answer has the new list and not
   expect(await countTaken()).toBe(4);
 });
 
-test("a mechanic with a job in repair gets that job as a question, and can take one more", async () => {
+test("a mechanic with a job in repair gets a question with all their jobs in repair, and can take one more", async () => {
   await takeAll(agus);
 
   const question = await takeNext(agus);
@@ -161,12 +161,19 @@ test("a mechanic with a job in repair gets that job as a question, and can take 
   expect(question.status).toBe(409);
   expect(await question.json()).toMatchObject({
     error: "has_job_in_repair",
-    job: { id: 1, plate: "B1234XYZ" },
+    jobs: [{ id: 1, plate: "B1234XYZ" }],
   });
   expect(await countTaken()).toBe(1);
 
   const response = await takeNext(agus, { acceptsOneMore: true });
   expect(await response.json()).toMatchObject({ id: 3 });
+
+  // Rian's job is not in the list.
+  await takeAll(rian);
+  expect(await (await takeNext(agus)).json()).toMatchObject({
+    error: "has_job_in_repair",
+    jobs: [{ id: 1 }, { id: 3 }],
+  });
 });
 
 test.each(["waiting_for_parts", "ready"])(

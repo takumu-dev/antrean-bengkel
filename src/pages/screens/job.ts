@@ -28,5 +28,5 @@ export interface Job extends Omit<JobInput, "customerName"> {
   readonly history: readonly JobEvent[];
 }
 
-/** The job that the mechanic still has in repair, if the app must ask about it first. */
-export type JobToAskAbout = Pick<Job, "plate"> | undefined;
+/** The jobs that the mechanic still has in repair. Empty if the app does not ask about them. */
+export type JobsToAskAbout = readonly Pick<Job, "plate">[];

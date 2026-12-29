@@ -520,7 +520,7 @@ test("a mechanic with a different job in repair gets a question before they cont
       server.jobs = [{ ...paused, status: "in_repair", version: 3 }, current];
       await route.fulfill({ json: changed(paused, "in_repair") });
     } else {
-      await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: current } });
+      await route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [current] } });
     }
   });
   await openMyWork(page);
@@ -546,6 +546,27 @@ test("a mechanic with a different job in repair gets a question before they cont
 });
 
 for (const address of ["#/my-work", "#/job/1"]) {
+  test(`with more jobs in repair, the question on ${address} shows their number`, async ({
+    page,
+  }) => {
+    const jobsInRepair = [
+      own(2, "B2222AA", "in_repair"),
+      own(3, "B3333AA", "in_repair"),
+      own(4, "B4444AA", "in_repair"),
+    ];
+    const paused = own(1, "B1111AA", "waiting_for_parts");
+    // The list on the phone is old: it shows only one of the jobs in repair.
+    await useServer(page, { jobs: [paused, ...jobsInRepair.slice(0, 1)] }, (route) =>
+      route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: jobsInRepair } }),
+    );
+    await openPage(page, address);
+    await statusButton(page, "in_repair").click();
+
+    await expect(page.getByRole("dialog")).toContainText(
+      "3 motor masih Anda kerjakan. Yakin mau melanjutkan B 1111 AA juga?",
+    );
+  });
+
   test(`the question on ${address} goes away if another person continues the job first`, async ({
     page,
   }) => {
@@ -553,7 +574,7 @@ for (const address of ["#/my-work", "#/job/1"]) {
     const current = own(2, "B2222AA", "in_repair");
     const server: Server = { jobs: [paused, current] };
     await useServer(page, server, (route) =>
-      route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: current } }),
+      route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [current] } }),
     );
     await page.clock.install();
     await openPage(page, address);
@@ -579,7 +600,7 @@ test("the second of two fast taps does not answer the question", async ({ page }
   await useServer(page, { jobs: [paused] }, async (route, request) => {
     requests.push(request);
     const job = own(2, "B2222AA", "in_repair");
-    await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job } });
+    await route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [job] } });
   });
   // The question covers the page, so its first button is at the place of the taps.
   await openPage(page, "#/job/1");
@@ -954,7 +975,8 @@ test("the cards and the page of a job are easy to read and to tap on a small pho
   let isLost = false;
   await useServer(page, { jobs }, async (route) => {
     if (isLost) await route.abort();
-    else await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: jobs[0] } });
+    else
+      await route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [jobs[0]] } });
   });
   await page.setViewportSize({ width: 360, height: 640 });
   await openMyWork(page);

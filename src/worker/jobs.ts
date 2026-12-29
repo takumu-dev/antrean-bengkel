@@ -7,7 +7,7 @@ import type {
   StatusChangeRequest,
   TakeNextRequest,
 } from "../shared/job.ts";
-import { jobInRepairOf, jobsToTake } from "../shared/queue-rules.ts";
+import { jobsInRepairOf, jobsToTake } from "../shared/queue-rules.ts";
 import { isFrontDesk, type StaffMember, type StaffName } from "../shared/staff.ts";
 import { needsQuestion, permittedChanges, statusAfter } from "../shared/status-rules.ts";
 
@@ -113,7 +113,9 @@ export async function addJob(
 }
 
 export type TakeNextResult =
-  | { readonly outcome: "taken" | "has_job_in_repair"; readonly job: QueueJob }
+  | { readonly outcome: "taken"; readonly job: QueueJob }
+  /** All jobs that the mechanic has in repair. */
+  | { readonly outcome: "has_job_in_repair"; readonly jobs: readonly QueueJob[] }
   /** All open jobs, because the list on the phone was too old to show this. */
   | { readonly outcome: "no_job_waits"; readonly jobs: readonly QueueJob[] };
 
@@ -159,11 +161,11 @@ export async function takeNext(
 
   const takenJob = await findJobOfRequest(db, requestNumber, stateOfTakenJob);
   if (takenJob !== null) return { outcome: "taken", job: takenJob };
-  // Without a waiting job, the question about the job in repair makes no sense.
-  const jobInRepair = jobInRepairOf(id, jobs);
-  return jobInRepair === undefined || jobsToTake(id, jobs).length === 0
+  // Without a waiting job, the question about the jobs in repair makes no sense.
+  const jobsInRepair = jobsInRepairOf(id, jobs);
+  return jobsInRepair.length === 0 || jobsToTake(id, jobs).length === 0
     ? { outcome: "no_job_waits", jobs }
-    : { outcome: "has_job_in_repair", job: jobInRepair };
+    : { outcome: "has_job_in_repair", jobs: jobsInRepair };
 }
 
 /** Returns `null` if no job has this number. */
@@ -174,7 +176,7 @@ export async function findJob(db: D1Database, jobId: number): Promise<JobWithHis
 
 export type ChangeJobResult =
   | { readonly outcome: "changed" | "job_changed"; readonly job: JobWithHistory }
-  | { readonly outcome: "has_job_in_repair"; readonly job: QueueJob }
+  | { readonly outcome: "has_job_in_repair"; readonly jobs: readonly QueueJob[] }
   | { readonly outcome: "not_permitted" | "unknown_job" | "wrong_data" };
 
 /** Makes one of the normal changes of section 5.1 of the specification. */
@@ -244,9 +246,9 @@ async function tryChange(
   if (!mustAsk) return undefined;
   const jobs = (openJobs?.results ?? []).map(readRow);
   const isSameVersion = jobs.some((other) => other.id === jobId && other.version === version);
-  const jobInRepair = jobInRepairOf(sender.id, jobs);
-  return isSameVersion && jobInRepair !== undefined
-    ? { outcome: "has_job_in_repair", job: jobInRepair }
+  const jobsInRepair = jobsInRepairOf(sender.id, jobs);
+  return isSameVersion && jobsInRepair.length > 0
+    ? { outcome: "has_job_in_repair", jobs: jobsInRepair }
     : undefined;
 }
 

@@ -128,8 +128,11 @@ export async function saveNewJob(input: NewJob, staffId: number): Promise<SaveRe
 }
 
 export type TakeNextResult =
-  | { readonly outcome: "taken" | "has_job_in_repair"; readonly job: QueueJob }
-  | { readonly outcome: "no_job_waits"; readonly jobs: readonly QueueJob[] }
+  | { readonly outcome: "taken"; readonly job: QueueJob }
+  | {
+      readonly outcome: "has_job_in_repair" | "no_job_waits";
+      readonly jobs: readonly QueueJob[];
+    }
   | { readonly outcome: "not_saved" };
 
 /** The mechanic has the job only if the server says so. */
@@ -142,10 +145,11 @@ export async function takeNextJob(
     return { outcome: "taken", job: answer.body };
   }
   if (answer?.status === 409) {
-    const job = readProperty(answer.body, "job");
-    if (isQueueJob(job)) return { outcome: "has_job_in_repair", job };
+    const error = readProperty(answer.body, "error");
     const jobs = readJobs(answer.body);
-    if (jobs !== undefined) return { outcome: "no_job_waits", jobs };
+    if (jobs !== undefined && (error === "has_job_in_repair" || error === "no_job_waits")) {
+      return { outcome: error, jobs };
+    }
   }
   return { outcome: "not_saved" };
 }
@@ -153,7 +157,7 @@ export async function takeNextJob(
 export type ChangeStatusResult =
   /** "job_changed": another person changed the job first, and this is the new data. */
   | { readonly outcome: "changed" | "job_changed"; readonly job: JobWithHistory }
-  | { readonly outcome: "has_job_in_repair"; readonly job: QueueJob }
+  | { readonly outcome: "has_job_in_repair"; readonly jobs: readonly QueueJob[] }
   | { readonly outcome: "not_saved" };
 
 /** The status is changed only if the server says so. */
@@ -168,11 +172,11 @@ export async function changeStatus(
     if (job !== undefined) return { outcome: "changed", job };
   }
   if (answer?.status === 409) {
-    const job = readProperty(answer.body, "job");
-    const hasJobInRepair = readProperty(answer.body, "error") === "has_job_in_repair";
-    if (hasJobInRepair && isQueueJob(job)) return { outcome: "has_job_in_repair", job };
-    const newJob = readJob(job);
-    if (!hasJobInRepair && newJob !== undefined) return { outcome: "job_changed", job: newJob };
+    const error = readProperty(answer.body, "error");
+    const jobs = readJobs(answer.body);
+    if (error === "has_job_in_repair" && jobs !== undefined) return { outcome: error, jobs };
+    const newJob = readJob(readProperty(answer.body, "job"));
+    if (error === "job_changed" && newJob !== undefined) return { outcome: error, job: newJob };
   }
   return { outcome: "not_saved" };
 }

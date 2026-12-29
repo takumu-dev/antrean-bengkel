@@ -16,8 +16,8 @@ export interface TakeNext {
   readonly hasFailed: boolean;
   /** The job that the mechanic took in the last 10 seconds. */
   readonly takenJobId: number | undefined;
-  /** Returns the job that the mechanic still has in repair, if the app must ask about it first. */
-  readonly takeNext: (acceptsOneMore: boolean) => Promise<QueueJob | undefined>;
+  /** Returns the jobs that the mechanic still has in repair, if the app must ask about them first. */
+  readonly takeNext: (acceptsOneMore: boolean) => Promise<readonly QueueJob[]>;
 }
 
 /**
@@ -53,7 +53,7 @@ export function useTakeNext(
     setFoundJobId(undefined);
   }, [isMyWork, foundJobId, setTakenJobId]);
 
-  async function takeNext(acceptsOneMore: boolean): Promise<QueueJob | undefined> {
+  async function takeNext(acceptsOneMore: boolean): Promise<readonly QueueJob[]> {
     // The server does a request with the same number one time only.
     const thisTry = failedTry ?? {
       request: { requestNumber: crypto.randomUUID(), acceptsOneMore },
@@ -67,7 +67,7 @@ export function useTakeNext(
       setTakenJobId(result.job.id);
     }
     if (result.outcome === "no_job_waits") queue.showJobs(result.jobs);
-    return result.outcome === "has_job_in_repair" ? result.job : undefined;
+    return result.outcome === "has_job_in_repair" ? result.jobs : [];
   }
 
   return { hasFailed: failedTry !== undefined, takenJobId, takeNext };
