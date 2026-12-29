@@ -41,7 +41,8 @@ earlier status is not completed any more.
 **Queue order**: The order in which the server saved the jobs. The clock of a
 phone has no effect.
 
-**Number in front**: The number of waiting jobs that must start before this job.
+**Number in front**: The number of older waiting jobs that can make this job
+wait longer.
 
 **Named mechanic**: The mechanic that the front desk gives a job to, for example
 because the customer asked for them. A job can have no named mechanic.

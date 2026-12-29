@@ -26,7 +26,9 @@ describe("the example of section 5.2 of the specification", () => {
   ];
 
   test("each job has the number in front of the table", () => {
-    expect(example.map((job) => numberInFront(job, example))).toEqual([0, 1, 1, 2, 3, 2]);
+    for (const jobs of [example, example.toReversed()]) {
+      expect(example.map((job) => numberInFront(job, jobs))).toEqual([0, 1, 2, 2, 3, 5]);
+    }
   });
 
   test.each([
@@ -49,17 +51,58 @@ describe("in 500 random queues", () => {
     }
   }
 
-  test('"take next" never starts a job with a number in front that is more than 0', () => {
-    let started = 0;
+  test('"take next" leaves only older jobs that have the name of a different mechanic', () => {
+    const started = { named: 0, unnamed: 0 };
     forEachQueue((jobs) => {
       for (const mechanicId of mechanicIds) {
         const next = jobsToTake(mechanicId, jobs)[0];
         if (next === undefined) continue;
-        started += 1;
-        expect(numberInFront(next, jobs)).toBe(0);
+        const older = jobs.filter(({ id, status }) => status === "waiting" && id < next.id);
+        for (const { namedMechanic } of older) {
+          expect([null, mechanicId]).not.toContain(namedMechanic?.id ?? null);
+        }
+        const isNamed = next.namedMechanic !== null;
+        started[isNamed ? "named" : "unnamed"] += 1;
+        expect(numberInFront(next, jobs)).toBe(isNamed ? 0 : older.length);
       }
     });
-    expect(started).toBeGreaterThan(500);
+    for (const count of Object.values(started)) expect(count).toBeGreaterThan(200);
+  });
+
+  test("the number is never too low: not more jobs than this start before the job", () => {
+    const exact = { named: 0, unnamed: 0 };
+    for (const seed of seeds) {
+      const random = randomFrom(seed);
+      let jobs = randomQueue(random, mechanicIds);
+      const jobsAtStart = jobs;
+      const takenBy = new Map<number, number>(mechanicIds.map((id) => [id, 0]));
+      let taken = 0;
+
+      while (jobs.some(({ status }) => status === "waiting")) {
+        // New jobs come while the mechanics work.
+        if (jobs.length < 20 && random(3) === 0) {
+          jobs = [...jobs, waiting(jobs.length + 1, pick(random, [null, ...mechanicIds]))];
+        }
+        const mechanicId = pick(random, mechanicIds);
+        const next = jobsToTake(mechanicId, jobs)[0];
+        if (next === undefined) continue;
+
+        const own = takenBy.get(mechanicId) ?? 0;
+        // A customer who asked for a mechanic waits only for the work of this mechanic.
+        const isNamed = next.namedMechanic !== null;
+        const startedBefore = isNamed ? own : taken;
+        if (jobsAtStart.includes(next)) {
+          const number = numberInFront(next, jobsAtStart) ?? 0;
+          expect(startedBefore).toBeLessThanOrEqual(number);
+          if (startedBefore === number && number > 0) exact[isNamed ? "named" : "unnamed"] += 1;
+        }
+        takenBy.set(mechanicId, own + 1);
+        taken += 1;
+        jobs = jobs.map((job) => (job === next ? { ...job, status: "in_repair" } : job));
+      }
+    }
+    // A number that is always too high also passes the check above. This one is often exact.
+    for (const count of Object.values(exact)) expect(count).toBeGreaterThan(100);
   });
 
   test("a new job never changes the number of an earlier job", () => {

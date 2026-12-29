@@ -15,9 +15,9 @@ import {
   type StatusChange,
 } from "../../src/shared/job.ts";
 import { formatPlate } from "../../src/shared/plate.ts";
-import { readJob, readJobs } from "../../src/pages/api.ts";
+import { readJob } from "../../src/pages/api.ts";
 import { findProblems } from "./find-problems.ts";
-import { newPhone, signIn, test, type Name } from "./phone.ts";
+import { fetchJobs, newPhone, signIn, test, type Name } from "./phone.ts";
 import { stopTime, tap } from "./tap.ts";
 
 const agus = { id: 3, name: "Agus" };
@@ -72,12 +72,6 @@ function change(
   return send(request, address, { change: newChange, version });
 }
 
-async function fetchOpenJobs(request: APIRequestContext): Promise<readonly QueueJob[]> {
-  const jobs = readJobs(await (await request.get("/api/jobs")).json());
-  if (jobs === undefined) throw new Error("The server sent no list of jobs");
-  return jobs;
-}
-
 async function fetchJob(
   request: APIRequestContext,
   { id }: Pick<StaffJob, "id">,
@@ -95,7 +89,7 @@ async function giveJobsToJoko(
   request: APIRequestContext,
   count: number,
 ): Promise<readonly StaffJob[]> {
-  for (const job of await fetchOpenJobs(request)) {
+  for (const job of await fetchJobs(request)) {
     if (job.repairMechanic?.id !== joko.id) continue;
     let current: StaffJob = job;
     if (current.status === "waiting_for_parts") {

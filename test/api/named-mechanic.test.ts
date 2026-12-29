@@ -175,13 +175,13 @@ test("the front desk gives a waiting job to a mechanic, and removes the name aga
 });
 
 test("the number in front is correct after each change of the name", async () => {
-  expect(await readNumbers()).toEqual([0, 1, 1, 2, 3, 2]);
+  expect(await readNumbers()).toEqual([0, 1, 2, 2, 3, 5]);
   await moveAll([3, 1, joko]);
-  expect(await readNumbers()).toEqual([0, 1, 2, 1, 3, 1]);
+  expect(await readNumbers()).toEqual([0, 1, 2, 1, 3, 5]);
   await moveAll([2, 1, null]);
-  expect(await readNumbers()).toEqual([0, 1, 2, 2, 3, 2]);
+  expect(await readNumbers()).toEqual([0, 1, 2, 2, 3, 5]);
   await moveAll([4, 1, joko]);
-  expect(await readNumbers()).toEqual([0, 1, 2, 3, 4, 2]);
+  expect(await readNumbers()).toEqual([0, 1, 2, 3, 4, 5]);
 });
 
 test("a mechanic who cannot get jobs is refused, and nothing changes", async () => {
