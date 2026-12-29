@@ -6,6 +6,7 @@ import { numberInFront } from "../../shared/queue-rules.ts";
 import { text } from "../text.ts";
 import type { Job } from "./job.ts";
 import { JobsToMove } from "./jobs-to-move.tsx";
+import { StatusWord } from "./parts.tsx";
 
 /** The part of a job that a card shows. */
 type CardJob = Pick<
@@ -17,13 +18,15 @@ interface QueueProps {
   readonly jobs: readonly CardJob[];
   /** The numbers of the jobs that need another mechanic. A mechanic does not get them. */
   readonly jobIdsToMove?: readonly number[];
+  /** The closed jobs that can come back, the newest one first. A mechanic does not get them. */
+  readonly returnableJobs?: readonly CardJob[];
   /** Only the front desk and the owner can add a job. */
   readonly addAddress: string | undefined;
   readonly jobAddress: (jobId: number) => string;
 }
 
 export function Queue(props: QueueProps): JSX.Element {
-  const { jobs, jobIdsToMove = [], addAddress, jobAddress } = props;
+  const { jobs, jobIdsToMove = [], returnableJobs = [], addAddress, jobAddress } = props;
   const groupsRef = useRef<HTMLDivElement>(null);
   const jobsOfNotice = jobs.filter(({ id }) => jobIdsToMove.includes(id));
   const groups = openStates.map((status) => {
@@ -81,6 +84,16 @@ export function Queue(props: QueueProps): JSX.Element {
             </section>
           ))}
       </div>
+      {returnableJobs.length > 0 && (
+        <section class="returnable" aria-label={text.queue.returnable}>
+          <h2>{text.queue.returnable}</h2>
+          <div class="returnable-jobs">
+            {returnableJobs.map((job) => (
+              <ReturnableCard key={job.id} job={job} address={jobAddress(job.id)} />
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 }
@@ -109,6 +122,21 @@ function JobCard({ job, inFront, address }: JobCardProps): JSX.Element {
           {job.namedMechanic !== null && ` · ${text.queue.onlyFor(job.namedMechanic.name)}`}
         </span>
       )}
+    </a>
+  );
+}
+
+function ReturnableCard({ job, address }: Pick<JobCardProps, "job" | "address">): JSX.Element {
+  return (
+    <a class={`card small ${job.status}`} href={address}>
+      <span class="plate-and-name">
+        <strong class="plate">{formatPlate(job.plate)}</strong>
+        <StatusWord status={job.status} />
+      </span>
+      <span>
+        {job.customerName !== null && `${job.customerName} · `}
+        {job.problem}
+      </span>
     </a>
   );
 }

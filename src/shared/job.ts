@@ -36,9 +36,15 @@ export function isStatusChange(value: unknown): value is StatusChange {
 
 const otherChanges = [
   "added",
+  "plate_corrected",
+  // The history never contains a customer name, because the app deletes old names.
+  "name_corrected",
+  // The problem.
   "corrected",
   "named_mechanic_changed",
   "repair_mechanic_changed",
+  // A cancelled job gets the status before the cancellation again.
+  "returned",
 ] as const;
 
 /** What the history of a job can show: a new state, or a different change. */
@@ -72,15 +78,23 @@ export interface QueueJob extends StaffJob {
   readonly status: OpenState;
 }
 
+/** Only a correction of the plate has plates. */
+export type PlatesOfChange =
+  | { readonly change: Exclude<HistoryChange, "plate_corrected"> }
+  | {
+      readonly change: "plate_corrected";
+      readonly oldPlate: string;
+      readonly newPlate: string;
+    };
+
 /** One row of the job history. */
-export interface JobEvent {
+export type JobEvent = PlatesOfChange & {
   /** In UTC, for example `2026-12-16T05:10:00.000Z`. */
   readonly time: string;
   readonly staffName: string;
-  readonly change: HistoryChange;
   /** The new mechanic after a change of the mechanic. `null` is "no named mechanic". */
   readonly mechanicName: string | null;
-}
+};
 
 export interface JobWithHistory extends StaffJob {
   /** The oldest event is first. */
@@ -128,6 +142,40 @@ export interface MechanicChangeRequest {
   readonly mechanicId: number | null;
   /** The version of the job that the person sees. */
   readonly version: number;
+}
+
+/** The data of the form "Perbaiki data". It has all values, also those that stay the same. */
+export interface CorrectionRequest {
+  /** The phone makes this number. The server does the same request one time only. */
+  readonly requestNumber: string;
+  /** The version of the job when the form opened. */
+  readonly version: number;
+  readonly plate: string;
+  readonly customerName: string;
+  readonly problem: string;
+  readonly status: OpenState;
+  readonly namedMechanicId: number | null;
+  /** `null` for a waiting job, and only for this. */
+  readonly repairMechanicId: number | null;
+}
+
+/** The data of the button that cancels a job. */
+export interface CancellationRequest {
+  /** The phone makes this number. The server does the same request one time only. */
+  readonly requestNumber: string;
+  /** The version of the job that the person sees. */
+  readonly version: number;
+}
+
+/** The data of the button that opens a closed job again. */
+export interface ReturnRequest extends CancellationRequest {
+  /** The front desk knows that the plate has a different open job. */
+  readonly acceptsSecondJob: boolean;
+  /**
+   * The mechanic who gets the job, because its mechanic was removed after the cancellation. `null` is
+   * "no named mechanic". Without this value, the job keeps its mechanic.
+   */
+  readonly mechanicId?: number | null;
 }
 
 /** The largest number of characters that the app saves. */

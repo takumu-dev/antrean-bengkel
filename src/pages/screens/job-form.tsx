@@ -2,10 +2,18 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isOpenState, maxLength, openStates, type OpenState } from "../../shared/job.ts";
 import { formatPlate, hasPlateLength, isUsualPlate, normalizePlate } from "../../shared/plate.ts";
+import type { MechanicField } from "../../shared/queue-rules.ts";
 import type { StaffName } from "../../shared/staff.ts";
 import { text } from "../text.ts";
 import type { Job, JobInput } from "./job.ts";
-import { Field, Question, focusFirstError, readText, showWholeMessage } from "./parts.tsx";
+import {
+  Field,
+  Question,
+  focusFirstError,
+  readText,
+  showWholeMessage,
+  type FieldAttributes,
+} from "./parts.tsx";
 
 /** What the front desk can correct in an open job. */
 export interface Correction extends JobInput {
@@ -14,7 +22,7 @@ export interface Correction extends JobInput {
   readonly repairMechanic: StaffName | null;
 }
 
-type InputName = "plate" | "customerName" | "problem" | "namedMechanic" | "repairMechanic";
+type InputName = "plate" | "customerName" | "problem" | MechanicField;
 type Errors = Partial<Record<InputName, string>>;
 
 type OpenJob = Pick<Job, "plate" | "status">;
@@ -64,7 +72,7 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
         mechanics={mechanics}
         submitText={state.step === "saving" ? text.saving : text.jobForm.add}
         isSaving={state.step === "saving"}
-        isMechanicUnavailable={state.step === "mechanic_unavailable"}
+        unavailableMechanic={state.step === "mechanic_unavailable" ? "namedMechanic" : undefined}
         onSubmit={(input) => void add(input, false)}
       />
       {state.step === "not_saved" && (
@@ -90,60 +98,75 @@ export function AddJob({ mechanics, onAdd }: AddJobProps): JSX.Element {
   );
 }
 
+type JobToCorrect = Pick<
+  Job,
+  "plate" | "customerName" | "problem" | "status" | "namedMechanic" | "repairMechanic"
+>;
+
+/** The field that needs a different mechanic, or `undefined`. */
+export type CorrectResult = MechanicField | undefined;
+
 interface CorrectJobProps {
-  readonly job: Job;
+  readonly job: JobToCorrect;
   readonly mechanics: readonly StaffName[];
-  readonly onCorrect: (correction: Correction) => void;
+  /** After the correction is saved, this function also goes to the next screen. */
+  readonly onCorrect: (correction: Correction) => CorrectResult | Promise<CorrectResult>;
 }
 
 export function CorrectJob({ job, mechanics, onCorrect }: CorrectJobProps): JSX.Element {
+  const [isSaving, setIsSaving] = useState(false);
+  const [unavailableMechanic, setUnavailableMechanic] = useState<MechanicField>();
+
+  async function correct(correction: Correction): Promise<void> {
+    setIsSaving(true);
+    setUnavailableMechanic(undefined);
+    setUnavailableMechanic(await onCorrect(correction));
+    setIsSaving(false);
+  }
+
   return (
     <>
       <h1>{text.jobForm.correctTitle}</h1>
-      <JobForm job={job} mechanics={mechanics} submitText={text.save} onSubmit={onCorrect} />
+      <JobForm
+        job={job}
+        mechanics={mechanics}
+        submitText={isSaving ? text.saving : text.save}
+        isSaving={isSaving}
+        unavailableMechanic={unavailableMechanic}
+        onSubmit={(correction) => void correct(correction)}
+      />
     </>
   );
 }
 
 interface JobFormProps {
   /** `null` for a new job. */
-  readonly job: Job | null;
+  readonly job: JobToCorrect | null;
   readonly mechanics: readonly StaffName[];
   readonly submitText: string;
   /** The text cannot change during this time, because the server already has it. */
   readonly isSaving?: boolean;
-  /** The server refused the named mechanic, because the owner stopped or removed this person. */
-  readonly isMechanicUnavailable?: boolean;
+  /** The server refused this mechanic, because the owner stopped or removed the person. */
+  readonly unavailableMechanic: MechanicField | undefined;
   readonly onSubmit: (correction: Correction) => void;
 }
 
 function JobForm(props: JobFormProps): JSX.Element {
-  const { job, mechanics, submitText, isSaving = false, onSubmit } = props;
-  const { isMechanicUnavailable = false } = props;
+  const { job, mechanics, submitText, isSaving = false, unavailableMechanic, onSubmit } = props;
   const formRef = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [plate, setPlate] = useState(job?.plate ?? "");
   const [status, setStatus] = useState<OpenState>(
     job !== null && isOpenState(job.status) ? job.status : "waiting",
   );
-  const [namedMechanic, setNamedMechanic] = useState<StaffName | null>(
-    mechanics.find(({ id }) => id === job?.namedMechanic?.id) ?? null,
-  );
-  // An update can take the chosen mechanic out of the list. The form must not change the choice to
-  // "Siapa saja" without a word, so the name stays until the person chooses again.
-  const isListed = mechanics.some(({ id }) => id === namedMechanic?.id);
-  const namedMechanics =
-    namedMechanic === null || isListed ? mechanics : [...mechanics, namedMechanic];
+  const [namedMechanic, setNamedMechanic] = useState(job?.namedMechanic ?? null);
+  const [repairMechanic, setRepairMechanic] = useState(job?.repairMechanic ?? null);
 
   useEffect(() => {
-    if (!isMechanicUnavailable) return;
-    setErrors({ namedMechanic: text.moveJob.unavailable });
-    if (formRef.current !== null) focusFirstError(formRef.current, ["namedMechanic"]);
-  }, [isMechanicUnavailable]);
-
-  function readMechanic(form: FormData, name: string): StaffName | null {
-    return mechanics.find(({ id }) => id.toString() === form.get(name)) ?? null;
-  }
+    if (unavailableMechanic === undefined) return;
+    setErrors({ [unavailableMechanic]: text.moveJob.unavailable });
+    if (formRef.current !== null) focusFirstError(formRef.current, [unavailableMechanic]);
+  }, [unavailableMechanic]);
 
   function submit(element: HTMLFormElement): void {
     const form = new FormData(element);
@@ -153,7 +176,7 @@ function JobForm(props: JobFormProps): JSX.Element {
       problem: readText(form, "problem"),
       namedMechanic,
       status,
-      repairMechanic: status === "waiting" ? null : readMechanic(form, "repairMechanic"),
+      repairMechanic: status === "waiting" ? null : repairMechanic,
     };
     const newErrors = findErrors(input);
     setErrors(newErrors);
@@ -214,18 +237,16 @@ function JobForm(props: JobFormProps): JSX.Element {
       </Field>
       <Field label={text.jobForm.namedMechanic} error={errors.namedMechanic}>
         {(attributes) => (
-          <select
-            {...attributes}
+          <MechanicSelect
+            attributes={attributes}
             name="namedMechanic"
-            disabled={isSaving}
-            onChange={(event) => {
-              const { value } = event.currentTarget;
-              setNamedMechanic(namedMechanics.find(({ id }) => id.toString() === value) ?? null);
-            }}
-          >
-            <option value="">{text.jobForm.anyMechanic}</option>
-            <MechanicOptions mechanics={namedMechanics} selected={namedMechanic} />
-          </select>
+            isDisabled={isSaving}
+            nobody={text.jobForm.anyMechanic}
+            mechanics={mechanics}
+            oldMechanic={job?.namedMechanic ?? null}
+            chosen={namedMechanic}
+            onChoose={setNamedMechanic}
+          />
         )}
       </Field>
       {job !== null && (
@@ -234,6 +255,7 @@ function JobForm(props: JobFormProps): JSX.Element {
             <select
               {...attributes}
               name="status"
+              disabled={isSaving}
               onChange={(event) => {
                 const newStatus = openStates.find((state) => state === event.currentTarget.value);
                 if (newStatus !== undefined) setStatus(newStatus);
@@ -251,10 +273,16 @@ function JobForm(props: JobFormProps): JSX.Element {
       {status !== "waiting" && (
         <Field label={text.jobForm.repairMechanic} error={errors.repairMechanic}>
           {(attributes) => (
-            <select {...attributes} name="repairMechanic">
-              <option value="">{text.jobForm.chooseMechanic}</option>
-              <MechanicOptions mechanics={mechanics} selected={job?.repairMechanic ?? null} />
-            </select>
+            <MechanicSelect
+              attributes={attributes}
+              name="repairMechanic"
+              isDisabled={isSaving}
+              nobody={text.jobForm.chooseMechanic}
+              mechanics={mechanics}
+              oldMechanic={job?.repairMechanic ?? null}
+              chosen={repairMechanic}
+              onChoose={setRepairMechanic}
+            />
           )}
         </Field>
       )}
@@ -265,20 +293,45 @@ function JobForm(props: JobFormProps): JSX.Element {
   );
 }
 
-interface MechanicOptionsProps {
+interface MechanicSelectProps {
+  readonly attributes: FieldAttributes;
+  readonly name: MechanicField;
+  readonly isDisabled: boolean;
+  /** The text of the first choice. */
+  readonly nobody: string;
+  /** The mechanics who can get a job. */
   readonly mechanics: readonly StaffName[];
-  readonly selected: StaffName | null;
+  /** The mechanic before the correction. */
+  readonly oldMechanic: StaffName | null;
+  readonly chosen: StaffName | null;
+  readonly onChoose: (mechanic: StaffName | null) => void;
 }
 
-function MechanicOptions({ mechanics, selected }: MechanicOptionsProps): JSX.Element {
+function MechanicSelect(props: MechanicSelectProps): JSX.Element {
+  const { attributes, name, isDisabled, nobody, mechanics, oldMechanic, chosen, onChoose } = props;
+  // A person without access is not in the list, and an update can take the chosen person out of it. The
+  // form must not change the choice to "nobody" without a word, so these names stay.
+  const people = [...mechanics];
+  for (const person of [oldMechanic, chosen]) {
+    if (person !== null && !people.some(({ id }) => id === person.id)) people.push(person);
+  }
   return (
-    <>
-      {mechanics.map(({ id, name }) => (
-        <option key={id} value={id} selected={id === selected?.id}>
-          {name}
+    <select
+      {...attributes}
+      name={name}
+      disabled={isDisabled}
+      onChange={(event) => {
+        const { value } = event.currentTarget;
+        onChoose(people.find(({ id }) => id.toString() === value) ?? null);
+      }}
+    >
+      <option value="">{nobody}</option>
+      {people.map((person) => (
+        <option key={person.id} value={person.id} selected={person.id === chosen?.id}>
+          {person.name}
         </option>
       ))}
-    </>
+    </select>
   );
 }
 

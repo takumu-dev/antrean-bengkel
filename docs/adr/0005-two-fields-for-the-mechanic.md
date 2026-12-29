@@ -41,5 +41,8 @@ removes a person, and it decides which field a move changes.
   with the removed person.
 - Each row of the history has the new mechanic of the change. The server can thus
   give the same answer to a request that comes again, also after a later change.
+- A move is for the field in the table only. The front desk can also correct a
+  mistake, and then one request can change both fields
+  (`POST /api/jobs/<id>/correction`).
 - The repair counts only for the last repair mechanic, also if another person did
   most of the work.

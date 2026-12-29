@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "preact/hooks";
+
 const pauseMs = 1000;
 let timer: number | undefined;
 
@@ -12,4 +14,16 @@ export function ignoreTaps(): void {
   timer = window.setTimeout(() => {
     page.classList.remove("ignores-taps");
   }, pauseMs);
+}
+
+/**
+ * An update can put a different button below the finger, for example "undo" after a lost answer.
+ * `buttons` is a text that is different when the page shows different buttons.
+ */
+export function useIgnoreTapsOnNewButtons(buttons: string): void {
+  const lastButtonsRef = useRef(buttons);
+  useLayoutEffect(() => {
+    if (lastButtonsRef.current !== buttons) ignoreTaps();
+    lastButtonsRef.current = buttons;
+  }, [buttons]);
 }

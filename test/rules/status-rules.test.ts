@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { statusChanges, type JobState } from "../../src/shared/job.ts";
-import { permittedChanges } from "../../src/shared/status-rules.ts";
+import { canReturn, permittedChanges } from "../../src/shared/status-rules.ts";
 
 const budi = { id: 1, isFrontDesk: false };
 const andi = { id: 2, isFrontDesk: false };
@@ -49,4 +49,17 @@ test("each change is permitted for a person in a status", () => {
     permittedChanges(repairedByBudi(status), budiAtFrontDesk),
   );
   expect([...permitted].sort()).toEqual([...statusChanges].sort());
+});
+
+// 23.00 in the shop, one hour before the end of the day.
+const closingTime = new Date("2026-12-29T16:00:00Z");
+
+test.each([
+  ["cancelled", "2026-12-29T16:59:59.999Z", true],
+  ["cancelled", "2026-12-29T17:00:00.000Z", false],
+  ["collected", "2026-12-30T15:59:59.999Z", true],
+  ["collected", "2026-12-30T16:00:00.000Z", false],
+  ["ready", "2026-12-29T16:00:00.000Z", false],
+] as const)("a job that is %s can come back at %s: %s", (status, now, isPossible) => {
+  expect(canReturn({ status, closingTime }, new Date(now))).toBe(isPossible);
 });

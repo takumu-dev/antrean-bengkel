@@ -1,7 +1,8 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isOpenState, type StatusChange } from "../../shared/job.ts";
-import { jobsInRepairOf } from "../../shared/queue-rules.ts";
+import { jobsInRepairOf, neededMechanic } from "../../shared/queue-rules.ts";
+import { dayOf } from "../../shared/shop-day.ts";
 import { isLastOwner } from "../../shared/staff-record.ts";
 import type { StaffRole } from "../../shared/staff.ts";
 import { needsQuestion, permittedChanges } from "../../shared/status-rules.ts";
@@ -10,18 +11,20 @@ import { JobDetail } from "../screens/job-detail.tsx";
 import { AddJob, CorrectJob } from "../screens/job-form.tsx";
 import { MyWork, TakenMessage } from "../screens/my-work.tsx";
 import { Navigation } from "../screens/navigation.tsx";
-import type { JobsToAskAbout } from "../screens/job.ts";
+import type { Job, JobsToAskAbout } from "../screens/job.ts";
 import { BackButton } from "../screens/parts.tsx";
 import { QrCodeScreen } from "../screens/qr-code.tsx";
 import { Queue } from "../screens/queue.tsx";
 import { Report } from "../screens/report.tsx";
+import type { ReturnResult } from "../screens/return-job.tsx";
 import { Search } from "../screens/search.tsx";
-import { addDays, dayOf } from "../screens/shop-time.ts";
+import { addDays } from "../screens/shop-time.ts";
 import { SignIn } from "../screens/sign-in.tsx";
 import { AddStaff, StaffDetail, StaffList } from "../screens/staff.tsx";
 import { Tv } from "../screens/tv.tsx";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
+import { leaveForm, useLastAddress } from "../use-hash.ts";
 import { useShortTime } from "../use-short-time.ts";
 import {
   customerAddress,
@@ -45,7 +48,10 @@ import {
   nextJobId,
   nextJobOf,
   reportOf,
+  returnableJobsOf,
+  returnJob,
   staffRecordsOf,
+  statusAfterReturn,
   takeNext,
   type SampleShop,
 } from "./sample-shop.ts";
@@ -74,6 +80,7 @@ type ChangeShop = (change: (shop: SampleShop) => SampleShop) => void;
 export function SampleApp(): JSX.Element {
   const [shop, setShop] = useState(firstSampleShop);
   const address = useAddress();
+  const lastAddress = useLastAddress(window.location.hash);
   const isMyWork = "screen" in address && address.screen === "my-work";
   const [takenJobId, setTakenJobId] = useShortTime<number>(isMyWork);
 
@@ -89,6 +96,7 @@ export function SampleApp(): JSX.Element {
         )}
         <Screen
           address={address}
+          lastAddress={lastAddress}
           shop={shop}
           changeShop={(change) => {
             setShop(change);
@@ -121,6 +129,8 @@ export function SampleApp(): JSX.Element {
 }
 
 interface ShopProps {
+  /** The address of the screen before this one. */
+  readonly lastAddress: string | undefined;
   readonly shop: SampleShop;
   readonly changeShop: ChangeShop;
   /** The job that the sample mechanic just took. */
@@ -167,7 +177,7 @@ interface StaffAreaProps extends ShopProps {
 }
 
 function StaffArea(props: StaffAreaProps): JSX.Element {
-  const { role, screen, value, shop, changeShop, takenJobId, onTaken } = props;
+  const { role, screen, value, lastAddress, shop, changeShop, takenJobId, onTaken } = props;
   const [day, setDay] = useState(today);
   const person = samplePerson[role];
   const isFrontDesk = role !== "mechanic";
@@ -204,6 +214,30 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
     changeShop((old) => changeMechanic(old, jobId, mechanic, person.name));
     return next;
   }
+  function findOpenJob(plate: string): Job | undefined {
+    return shop.jobs.find((other) => other.plate === plate && isOpenState(other.status));
+  }
+  function returnToQueue(
+    closedJob: Job,
+    acceptsSecondJob: boolean,
+    mechanicId: number | null | undefined,
+  ): ReturnResult {
+    const field = neededMechanic(statusAfterReturn(closedJob));
+    const oldMechanic = field && shop.staff.find(({ id }) => id === closedJob[field]?.id);
+    if (field !== undefined && mechanicId === undefined && oldMechanic?.isRemoved === true) {
+      return { outcome: "mechanic_unavailable", field };
+    }
+    const openJob = findOpenJob(closedJob.plate);
+    if (openJob !== undefined && !acceptsSecondJob) {
+      return { outcome: "plate_has_open_job", job: openJob };
+    }
+    const mechanic =
+      mechanicId === undefined
+        ? undefined
+        : (mechanics.find(({ id }) => id === mechanicId) ?? null);
+    changeShop((old) => returnJob(old, closedJob.id, mechanic, person.name));
+    return { outcome: "finished" };
+  }
   /** After a complete removal, the page has nothing to show about this person. */
   function leaveAfterRemoval(next: SampleShop, staffId: number): void {
     if (!staffRecordsOf(next).some(({ id }) => id === staffId)) {
@@ -213,11 +247,13 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
   const jobIdsToMove = isFrontDesk
     ? staff.flatMap(({ jobsToMove }) => jobsToMove.map(({ id }) => id))
     : [];
+  const returnableJobs = returnableJobsOf(shop);
   // An address with an unknown number, for example after a reload, shows the queue.
   const queue = (
     <Queue
       jobs={shop.jobs}
       jobIdsToMove={jobIdsToMove}
+      returnableJobs={isFrontDesk ? returnableJobs : []}
       addAddress={isFrontDesk ? addressOf("add") : undefined}
       jobAddress={jobAddress}
     />
@@ -260,9 +296,7 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
         <AddJob
           mechanics={mechanics}
           onAdd={(input, acceptsSecondJob) => {
-            const openJob = shop.jobs.find(
-              ({ plate, status }) => plate === input.plate && isOpenState(status),
-            );
+            const openJob = findOpenJob(input.plate);
             if (openJob !== undefined && !acceptsSecondJob) {
               return { outcome: "plate_has_open_job", job: openJob };
             }
@@ -295,16 +329,18 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
           frontDesk={
             isFrontDesk
               ? {
-                  closingTime: job.closingTime,
-                  now: sampleNow,
                   correctAddress: addressOf("correct", job.id),
                   qrCodeAddress: addressOf("qr", job.id),
                   onCancel: () => {
                     changeShop((old) => changeStatus(old, job.id, "cancelled", person.name));
                   },
-                  onUndoCollection: () => {
-                    changeShop((old) => changeStatus(old, job.id, "ready", person.name));
-                  },
+                  returnJob: returnableJobs.includes(job)
+                    ? {
+                        mechanics,
+                        onReturn: (acceptsSecondJob, mechanicId) =>
+                          returnToQueue(job, acceptsSecondJob, mechanicId),
+                      }
+                    : undefined,
                 }
               : undefined
           }
@@ -317,8 +353,13 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
           job={job}
           mechanics={mechanics}
           onCorrect={(correction) => {
+            const field = neededMechanic(correction.status);
+            const mechanic = field && shop.staff.find(({ id }) => id === correction[field]?.id);
+            // As on the server, a job that goes back into repair needs a person who can do it.
+            if (field !== neededMechanic(job.status) && mechanic?.isRemoved === true) return field;
             changeShop((old) => correctJob(old, job.id, correction, person.name));
-            window.location.replace(jobAddress(job.id));
+            leaveForm(jobAddress(job.id), lastAddress);
+            return undefined;
           }}
         />
       );

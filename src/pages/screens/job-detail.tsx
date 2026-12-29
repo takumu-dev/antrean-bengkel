@@ -1,19 +1,17 @@
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { isOpenState, type StatusChange } from "../../shared/job.ts";
-import { formatPlate } from "../../shared/plate.ts";
+import { formatPlate, formatPlateInText } from "../../shared/plate.ts";
 import { numberInFront, type Place } from "../../shared/queue-rules.ts";
 import type { StaffName } from "../../shared/staff.ts";
-import { ignoreTaps } from "../ignore-taps.ts";
+import { ignoreTaps, useIgnoreTapsOnNewButtons } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 import type { Job, JobEvent } from "./job.ts";
 import { MoveJob, type MoveJobTo } from "./move-job.tsx";
 import { Question, StatusWord } from "./parts.tsx";
+import { ReturnJob, type ReturnToQueue } from "./return-job.tsx";
 import { formatTime } from "./shop-time.ts";
 import { StatusButtons, type ChangeStatus } from "./status-buttons.tsx";
-
-/** The front desk can correct "collected" for this time. Then the job is final. */
-const correctionTimeMs = 24 * 60 * 60 * 1000;
 
 interface JobDetailProps {
   readonly job: Omit<Job, "readyTime" | "closingTime">;
@@ -37,29 +35,42 @@ interface MoveProps {
 }
 
 interface FrontDeskProps {
-  readonly closingTime: Date | null;
-  readonly now: Date;
   readonly correctAddress: string;
-  readonly qrCodeAddress: string;
-  readonly onCancel: () => void;
-  readonly onUndoCollection: () => void;
+  /** `undefined` if the shop has no pages for customers. */
+  readonly qrCodeAddress?: string;
+  readonly onCancel: () => void | Promise<void>;
+  /** `undefined` if the job is open, or if it was already too late when the page opened. */
+  readonly returnJob?: ReturnJobProps | "too_late" | undefined;
+}
+
+interface ReturnJobProps {
+  /** The mechanics who can get a job. */
+  readonly mechanics: readonly StaffName[];
+  readonly onReturn: ReturnToQueue;
 }
 
 export function JobDetail(props: JobDetailProps): JSX.Element {
   const { job, jobs, changes, isSaving = false, onChangeStatus, move, frontDesk } = props;
-  const [asks, setAsks] = useState(false);
+  const [cancelStep, setCancelStep] = useState<"ready" | "asking" | "saving">("ready");
   const plate = formatPlate(job.plate);
   const inFront = jobs === undefined ? null : numberInFront(job, jobs);
-  const canUndoCollection =
-    job.status === "collected" &&
-    frontDesk !== undefined &&
-    frontDesk.closingTime !== null &&
-    frontDesk.now.getTime() - frontDesk.closingTime.getTime() < correctionTimeMs;
+  const isOpen = isOpenState(job.status);
+  // Another person can close the job while the question is open.
+  if (cancelStep === "asking" && !isOpen) setCancelStep("ready");
+  const returnProps = frontDesk?.returnJob === "too_late" ? undefined : frontDesk?.returnJob;
+  useIgnoreTapsOnNewButtons(`${job.status} ${String(returnProps !== undefined)}`);
 
   // The second of two fast taps on a card of the queue must not press a button of this page.
   useEffect(() => {
     ignoreTaps();
   }, []);
+
+  async function cancel(onCancel: FrontDeskProps["onCancel"]): Promise<void> {
+    setCancelStep("saving");
+    await onCancel();
+    ignoreTaps();
+    setCancelStep("ready");
+  }
 
   return (
     <>
@@ -88,29 +99,33 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
       </dl>
       {move !== undefined && <MoveJob job={job} isSaving={isSaving} {...move} />}
 
-      {frontDesk !== undefined && isOpenState(job.status) && (
+      {frontDesk !== undefined && isOpen && (
         <>
-          <a class="button second" href={frontDesk.qrCodeAddress}>
-            {text.job.showQrCode}
-          </a>
+          {frontDesk.qrCodeAddress !== undefined && (
+            <a class="button second" href={frontDesk.qrCodeAddress}>
+              {text.job.showQrCode}
+            </a>
+          )}
           <a class="button second" href={frontDesk.correctAddress}>
             {text.job.correct}
           </a>
           <button
             type="button"
             class="danger"
+            disabled={isSaving || cancelStep === "saving"}
             onClick={() => {
-              setAsks(true);
+              setCancelStep("asking");
             }}
           >
-            {text.job.cancel}
+            {cancelStep === "saving" ? text.saving : text.job.cancel}
           </button>
         </>
       )}
-      {canUndoCollection && (
-        <button type="button" class="second" onClick={frontDesk.onUndoCollection}>
-          {text.job.backToReady}
-        </button>
+      {returnProps !== undefined && !isOpen && (
+        <ReturnJob job={job} isSaving={isSaving} {...returnProps} />
+      )}
+      {frontDesk?.returnJob === "too_late" && !isOpen && (
+        <p role="alert">{text.job.tooLateToReturn}</p>
       )}
 
       <h2>{text.job.history}</h2>
@@ -123,17 +138,14 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
         ))}
       </ol>
 
-      {asks && frontDesk !== undefined && (
+      {cancelStep === "asking" && frontDesk !== undefined && (
         <Question
-          question={text.job.cancelQuestion(plate)}
+          question={text.job.cancelQuestion(formatPlateInText(job.plate))}
           yes={text.job.yesCancel}
           no={text.job.noCancel}
-          onYes={() => {
-            setAsks(false);
-            frontDesk.onCancel();
-          }}
+          onYes={() => void cancel(frontDesk.onCancel)}
           onNo={() => {
-            setAsks(false);
+            setCancelStep("ready");
           }}
         />
       )}
@@ -141,9 +153,18 @@ export function JobDetail(props: JobDetailProps): JSX.Element {
   );
 }
 
-function describe({ change, mechanicName }: JobEvent): string {
+function describe(event: JobEvent): string {
+  if (event.change === "plate_corrected") {
+    return text.job.plateCorrected(
+      formatPlateInText(event.oldPlate),
+      formatPlateInText(event.newPlate),
+    );
+  }
+  const { change, mechanicName } = event;
   if (change === "added") return text.job.added;
+  if (change === "name_corrected") return text.job.nameCorrected;
   if (change === "corrected") return text.job.corrected;
+  if (change === "returned") return text.job.returned;
   if (change === "ready_undone") return text.job.readyUndone;
   if (change === "named_mechanic_changed") {
     return `${text.job.namedMechanic}: ${mechanicName ?? text.jobForm.anyMechanic}`;

@@ -297,6 +297,16 @@ button:disabled {
   padding-top: 0.75rem;
 }
 
+/* The closed jobs. The line shows that they are not in the queue. */
+.returnable {
+  margin-top: 1.5rem;
+  border-top: 1px solid #9ca3af;
+}
+
+.returnable h2 {
+  margin-top: 1rem;
+}
+
 .customer {
   align-items: center;
   padding: 1.5rem 1rem;
@@ -706,6 +716,12 @@ nav a[aria-current] {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
     gap: 1.5rem;
+  }
+
+  .returnable-jobs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    column-gap: 1.5rem;
   }
 
   .tv {

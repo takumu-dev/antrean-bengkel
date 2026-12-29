@@ -12,6 +12,7 @@ import {
   signIn,
   takeJob,
   test,
+  title,
 } from "./phone.ts";
 import { stopTime, tap } from "./tap.ts";
 
@@ -31,10 +32,6 @@ async function fillSignIn(page: Page, name: string, pin: string): Promise<void> 
   await page.getByLabel("Nama").fill(name);
   await page.getByLabel("PIN").fill(pin);
   await page.getByRole("button", { name: "Masuk" }).click();
-}
-
-function title(page: Page, name: string) {
-  return page.getByRole("heading", { level: 1, name, exact: true });
 }
 
 function button(page: Page, name: string) {

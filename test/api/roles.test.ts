@@ -39,6 +39,14 @@ async function prepareJob(...changes: readonly StatusChange[]): Promise<number> 
 
 const newJob = { plate: "D1234ABC", customerName: "Bu Tuti", problem: "Ganti oli" };
 
+const correction = {
+  ...newJob,
+  version: 1,
+  status: "waiting",
+  namedMechanicId: null,
+  repairMechanicId: null,
+};
+
 const newPerson = { name: "Sari", roles: ["owner"], pin: "482915" };
 
 interface Action {
@@ -100,6 +108,28 @@ const actions: readonly Action[] = [
     permitted: deskRoles,
     mechanicAtFrontDesk: true,
     run: (staffId) => post(staffId, "/api/jobs/1/mechanic", { version: 1, mechanicId: mechanic }),
+  },
+  {
+    name: "correct a job",
+    permitted: deskRoles,
+    mechanicAtFrontDesk: true,
+    run: (staffId) => post(staffId, "/api/jobs/1/correction", correction),
+  },
+  {
+    name: "cancel a job",
+    permitted: deskRoles,
+    mechanicAtFrontDesk: true,
+    run: (staffId) => post(staffId, "/api/jobs/1/cancellation", { version: 1 }),
+  },
+  {
+    name: "return a cancelled job",
+    permitted: deskRoles,
+    mechanicAtFrontDesk: true,
+    run: async (staffId) => {
+      const cancelled = await post(frontDesk, "/api/jobs/1/cancellation", { version: 1 });
+      expect(cancelled.status).toBe(200);
+      return post(staffId, "/api/jobs/1/return", { version: 2 });
+    },
   },
   {
     name: "see the staff",

@@ -1,12 +1,23 @@
-import { isOpenState, type JobState, type StatusChange } from "../../shared/job.ts";
-import { jobsToTake, neededMechanic, needsMechanic } from "../../shared/queue-rules.ts";
+import {
+  isOpenState,
+  isStatusChange,
+  type JobState,
+  type OpenState,
+  type StatusChange,
+} from "../../shared/job.ts";
+import {
+  jobsToTake,
+  neededMechanic,
+  needsMechanic,
+  type MechanicField,
+} from "../../shared/queue-rules.ts";
 import { isRemovalComplete, type StaffRecord } from "../../shared/staff-record.ts";
 import type { StaffName } from "../../shared/staff.ts";
-import { statusAfter } from "../../shared/status-rules.ts";
+import { dayOf } from "../../shared/shop-day.ts";
+import { canReturn, statusAfter } from "../../shared/status-rules.ts";
 import type { Job, JobEvent, JobInput } from "../screens/job.ts";
 import type { Correction } from "../screens/job-form.tsx";
 import type { DayReport } from "../screens/report.tsx";
-import { dayOf } from "../screens/shop-time.ts";
 import {
   sampleJobs,
   sampleNow,
@@ -94,10 +105,51 @@ export function changeMechanic(
   return changeJob(shop, jobId, (job) => {
     const needed = neededMechanic(job.status);
     if (needed === undefined) return job;
-    const change =
-      needed === "namedMechanic" ? "named_mechanic_changed" : "repair_mechanic_changed";
-    const newEvent = { ...event(change, staffName), mechanicName: mechanic?.name ?? null };
+    const newEvent = mechanicEvent(needed, mechanic, staffName);
     return { ...job, [needed]: mechanic, history: [...job.history, newEvent] };
+  });
+}
+
+/** The closed jobs that the front desk can open again. The newest one is first. */
+export function returnableJobsOf({ jobs }: SampleShop): readonly Job[] {
+  return jobs
+    .filter((job) => canReturn(job, sampleNow))
+    .sort(
+      (a, b) => (b.closingTime?.getTime() ?? 0) - (a.closingTime?.getTime() ?? 0) || b.id - a.id,
+    );
+}
+
+/** The status that a closed job gets when it comes back. */
+export function statusAfterReturn({ status, history }: Job): OpenState {
+  if (status === "collected") return "ready";
+  // The last open status in the history. A return brings the same status back.
+  return history
+    .map(({ change }) => (isStatusChange(change) ? statusAfter(change) : change))
+    .reduce<OpenState>((last, next) => (isOpenState(next) ? next : last), "waiting");
+}
+
+/** Without `mechanic`, the job keeps its mechanic. `null` is "Siapa saja". */
+export function returnJob(
+  shop: SampleShop,
+  jobId: number,
+  mechanic: StaffName | null | undefined,
+  staffName: string,
+): SampleShop {
+  return changeJob(shop, jobId, (job) => {
+    const status = statusAfterReturn(job);
+    const needed = neededMechanic(status);
+    const hasNewMechanic = mechanic !== undefined && needed !== undefined;
+    return {
+      ...job,
+      ...(hasNewMechanic ? { [needed]: mechanic } : {}),
+      status,
+      closingTime: null,
+      history: [
+        ...job.history,
+        event(job.status === "collected" ? "ready" : "returned", staffName),
+        ...(hasNewMechanic ? [mechanicEvent(needed, mechanic, staffName)] : []),
+      ],
+    };
   });
 }
 
@@ -108,11 +160,27 @@ export function correctJob(
   staffName: string,
 ): SampleShop {
   return changeJob(shop, jobId, (job) => {
-    const corrected = {
-      ...job,
-      ...data,
-      history: [...job.history, event("corrected", staffName)],
-    };
+    const { namedMechanic, repairMechanic } = data;
+    const events: JobEvent[] = [];
+    if (data.plate !== job.plate) {
+      events.push({
+        change: "plate_corrected",
+        oldPlate: job.plate,
+        newPlate: data.plate,
+        staffName,
+        time: sampleNow,
+        mechanicName: null,
+      });
+    }
+    if (data.customerName !== job.customerName) events.push(event("name_corrected", staffName));
+    if (data.problem !== job.problem) events.push(event("corrected", staffName));
+    if (namedMechanic?.id !== job.namedMechanic?.id) {
+      events.push(mechanicEvent("namedMechanic", namedMechanic, staffName));
+    }
+    if (repairMechanic !== null && repairMechanic.id !== job.repairMechanic?.id) {
+      events.push(mechanicEvent("repairMechanic", repairMechanic, staffName));
+    }
+    const corrected = { ...job, ...data, history: [...job.history, ...events] };
     return status === job.status ? corrected : setStatus(corrected, status, staffName);
   });
 }
@@ -136,8 +204,20 @@ function readyTimeAfter(job: Job, status: JobState): Date | null {
   return status === "collected" || status === "cancelled" ? job.readyTime : null;
 }
 
-function event(change: JobEvent["change"], staffName: string): JobEvent {
+function event(
+  change: Exclude<JobEvent["change"], "plate_corrected">,
+  staffName: string,
+): JobEvent {
   return { change, staffName, time: sampleNow, mechanicName: null };
+}
+
+function mechanicEvent(
+  field: MechanicField,
+  mechanic: StaffName | null,
+  staffName: string,
+): JobEvent {
+  const change = field === "namedMechanic" ? "named_mechanic_changed" : "repair_mechanic_changed";
+  return { ...event(change, staffName), mechanicName: mechanic?.name ?? null };
 }
 
 /** Section 5.6 of the specification. */

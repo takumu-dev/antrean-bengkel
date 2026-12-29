@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { isOpenState, type JobWithHistory } from "../shared/job.ts";
 import { fetchJob } from "./api.ts";
-import type { LiveQueue } from "./use-queue.ts";
+import { findNewestJob, type LiveQueue } from "./use-queue.ts";
 
 export interface LiveJob {
   /** `undefined` before the first answer, and "unknown" if no job has this number. */
@@ -15,7 +15,7 @@ export interface LiveJob {
  */
 export function useJob(jobId: number, queue: LiveQueue): LiveJob {
   const [job, setJob] = useState<JobWithHistory | "unknown">();
-  const jobs = queue.data?.jobs;
+  const { data } = queue;
 
   function show(newJob: JobWithHistory): void {
     // A late answer must not replace a newer one. The same version stays the same object, because a new
@@ -28,9 +28,9 @@ export function useJob(jobId: number, queue: LiveQueue): LiveJob {
   useEffect(() => {
     if (job === "unknown") return;
     if (job !== undefined) {
-      if (jobs === undefined) return;
-      const listed = jobs.find(({ id }) => id === jobId);
-      // A closed job is not in the list.
+      if (data === undefined) return;
+      const listed = findNewestJob(data, jobId);
+      // Only the front desk gets closed jobs, and only for a short time.
       const isNewest =
         listed === undefined ? !isOpenState(job.status) : listed.version <= job.version;
       if (isNewest) return;
@@ -41,7 +41,7 @@ export function useJob(jobId: number, queue: LiveQueue): LiveJob {
       else if (answer !== undefined) show(answer);
     }
     void update();
-  }, [jobId, job, jobs]);
+  }, [jobId, job, data]);
 
   return { job, show };
 }

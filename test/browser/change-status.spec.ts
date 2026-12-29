@@ -262,9 +262,14 @@ test("a change shows on a second phone in 12 seconds, and a collected job leaves
   await statusButton(frontDesk, "collected").click();
   await expect(frontDesk.getByRole("status")).toHaveText("Sudah diambil");
   await expect(frontDesk.getByRole("listitem").last()).toContainText("Dewi");
-  await frontDesk.getByRole("button", { name: "Kembali" }).click();
+  await frontDesk.getByRole("button", { name: "Kembali", exact: true }).click();
   await expect(frontDesk.getByRole("heading", { level: 1, name: "Antrean" })).toBeVisible();
-  await expect(frontDesk.getByRole("link", { name: formatPlate(job.plate) })).toBeHidden();
+  // The front desk can still correct a mistake.
+  const listed = frontDesk.getByRole("link", { name: formatPlate(job.plate) });
+  await expect(listed).toHaveCount(1);
+  await expect(
+    frontDesk.getByRole("region", { name: "Bisa dikembalikan" }).locator(listed),
+  ).toBeVisible();
 
   // The card stays, but it has no button any more.
   await expect(card(mechanic, job)).toContainText("Sudah diambil", { timeout: 12_000 });
@@ -313,9 +318,10 @@ function waiting(id: number, plate: string): QueueJob {
   return { ...own(id, plate, "waiting", 1), repairMechanic: null };
 }
 
+const noDetails = { mechanicName: null, oldPlate: null, newPlate: null };
 const history: readonly JobEvent[] = [
-  { change: "added", staffName: "Dewi", time: "2026-12-16T05:10:00.000Z", mechanicName: null },
-  { change: "in_repair", staffName: "Joko", time: "2026-12-16T06:10:00.000Z", mechanicName: null },
+  { change: "added", staffName: "Dewi", time: "2026-12-16T05:10:00.000Z", ...noDetails },
+  { change: "in_repair", staffName: "Joko", time: "2026-12-16T06:10:00.000Z", ...noDetails },
 ];
 
 function changed(job: StaffJob, status: JobState): JobWithHistory {

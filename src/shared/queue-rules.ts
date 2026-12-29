@@ -54,11 +54,13 @@ export function jobsToTake<Job extends Place>(
     .sort((first, second) => first.id - second.id);
 }
 
+export type MechanicField = "namedMechanic" | "repairMechanic";
+
 /**
  * The mechanic whom the job needs in this status. The queue rule uses the named mechanic, and the
  * report uses the repair mechanic. After the repair, nobody can change the mechanic any more.
  */
-export function neededMechanic(status: JobState): "namedMechanic" | "repairMechanic" | undefined {
+export function neededMechanic(status: JobState): MechanicField | undefined {
   switch (status) {
     case "waiting":
       return "namedMechanic";

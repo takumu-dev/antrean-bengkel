@@ -1,27 +1,35 @@
 import { useState } from "preact/hooks";
-import type {
-  MechanicChangeRequest,
-  StaffJob,
-  StatusChange,
-  StatusChangeRequest,
-} from "../shared/job.ts";
+import type { CorrectionRequest, StaffJob, StatusChange } from "../shared/job.ts";
 import { formatPlate } from "../shared/plate.ts";
 import type { StaffName } from "../shared/staff.ts";
 import {
+  cancelJob,
   changeMechanic,
   changeStatus,
+  correctJob,
+  returnJob,
   type ChangeMechanicResult,
   type ChangeStatusResult,
+  type FrontDeskChangeResult,
 } from "./api.ts";
 import { text } from "./text.ts";
-import type { LiveQueue } from "./use-queue.ts";
+import { findNewestJob, type LiveQueue } from "./use-queue.ts";
 import { useShortTime } from "./use-short-time.ts";
 
-/** The server possibly did this request, but the phone got no answer. */
-interface FailedTry {
+type ChangeKind = "status" | "mechanic" | "correction" | "cancellation" | "return";
+
+/** One request to the server about one job. */
+interface Try {
   readonly job: StaffJob;
-  readonly request: StatusChangeRequest | MechanicChangeRequest;
+  readonly kind: ChangeKind;
+  /** What the person wants, to see if the next try is the same change. */
+  readonly content: string;
+  readonly requestNumber: string;
+  /** The person said "yes" to the question of the server. */
+  readonly isAccepted: boolean;
 }
+
+export type CorrectionData = Omit<CorrectionRequest, "requestNumber" | "version">;
 
 export interface ChangeOfJob {
   /** What the person must know about the last change. */
@@ -36,6 +44,14 @@ export interface ChangeOfJob {
     job: StaffJob,
     mechanicId: number | null,
   ) => Promise<ChangeMechanicResult>;
+  readonly correct: (job: StaffJob, data: CorrectionData) => Promise<FrontDeskChangeResult>;
+  readonly cancel: (job: StaffJob) => Promise<FrontDeskChangeResult>;
+  /** Without `mechanicId`, the job keeps its mechanic. `null` is "no named mechanic". */
+  readonly returnToQueue: (
+    job: StaffJob,
+    acceptsSecondJob: boolean,
+    mechanicId: number | null | undefined,
+  ) => Promise<FrontDeskChangeResult>;
 }
 
 /**
@@ -43,90 +59,127 @@ export interface ChangeOfJob {
  * screen.
  */
 export function useChangeJob(person: StaffName, queue: LiveQueue): ChangeOfJob {
-  /** The last failed try of each job. The newest one is first. */
-  const [failedTries, setFailedTries] = useState<readonly FailedTry[]>([]);
-  /** The person must know that another change was first. */
+  /**
+   * The last try of each job without an answer. The server possibly did what it asked. The newest one
+   * is first.
+   */
+  const [failedTries, setFailedTries] = useState<readonly Try[]>([]);
+  /** The person must know why the server did not make the change. */
   const [refusal, setRefusal] = useShortTime<string>();
 
-  function findFailedRequest(job: StaffJob): FailedTry["request"] | undefined {
-    return failedTries.find(
-      (failedTry) => failedTry.job.id === job.id && failedTry.request.version === job.version,
-    )?.request;
-  }
-
-  function finish(
-    { job, request }: FailedTry,
-    result: ChangeStatusResult | ChangeMechanicResult,
-  ): void {
+  async function save<
+    Result extends ChangeStatusResult | ChangeMechanicResult | FrontDeskChangeResult,
+  >(
+    {
+      job,
+      kind,
+      isAccepted,
+      ...change
+    }: Omit<Try, "content" | "requestNumber"> & {
+      readonly content: unknown;
+    },
+    send: (thisTry: Try) => Promise<Result>,
+  ): Promise<Result> {
+    const content = JSON.stringify(change.content);
+    const failed = failedTries.find(
+      (other) =>
+        other.job.id === job.id &&
+        other.job.version === job.version &&
+        other.kind === kind &&
+        other.content === content,
+    );
+    const thisTry: Try = {
+      job,
+      kind,
+      content,
+      // The server does a request with the same number one time only.
+      requestNumber: failed?.requestNumber ?? crypto.randomUUID(),
+      isAccepted: isAccepted || failed?.isAccepted === true,
+    };
+    setRefusal(undefined);
+    const result = await send(thisTry);
     setFailedTries((old) => [
-      ...(result.outcome === "not_saved" ? [{ job, request }] : []),
-      ...old.filter((failedTry) => failedTry.job.id !== job.id),
+      ...(result.outcome === "not_saved" ? [thisTry] : []),
+      ...old.filter((other) => other.job.id !== job.id),
     ]);
     if (result.outcome === "changed" || result.outcome === "job_changed") {
-      const hasNewMechanic = result.outcome === "changed" && "mechanicId" in request;
-      queue.showSavedJob(result.job, hasNewMechanic);
+      queue.showSavedJob(result.job, result.outcome === "changed" && kind === "mechanic");
     }
-    if (result.outcome === "job_changed" && result.job.status === "collected") {
-      setRefusal(text.job.alreadyCollected);
-    } else if (
-      "mechanicId" in request &&
-      (result.outcome === "job_changed" || result.outcome === "not_permitted")
-    ) {
-      // The job leaves the page of the person, as after a saved change.
-      setRefusal(text.moveJob.changedFirst(formatPlate(job.plate)));
-    }
-  }
-
-  async function saveStatus(
-    job: StaffJob,
-    change: StatusChange,
-    acceptsOneMore: boolean,
-  ): Promise<ChangeStatusResult> {
-    const failed = findFailedRequest(job);
-    // The server does a request with the same number one time only.
-    const request =
-      failed !== undefined && "change" in failed && failed.change === change
-        ? failed
-        : { requestNumber: crypto.randomUUID(), change, version: job.version, acceptsOneMore };
-    setRefusal(undefined);
-    const result = await changeStatus(job.id, request, person.id);
-    finish({ job, request }, result);
-    return result;
-  }
-
-  async function saveMechanic(
-    job: StaffJob,
-    mechanicId: number | null,
-  ): Promise<ChangeMechanicResult> {
-    const failed = findFailedRequest(job);
-    const request =
-      failed !== undefined && "mechanicId" in failed && failed.mechanicId === mechanicId
-        ? failed
-        : { requestNumber: crypto.randomUUID(), mechanicId, version: job.version };
-    setRefusal(undefined);
-    const result = await changeMechanic(job.id, request, person.id);
-    finish({ job, request }, result);
+    setRefusal(describeRefusal(thisTry, result));
     // The lists on this page are too old.
-    if (result.outcome === "mechanic_unavailable" || result.outcome === "not_permitted") {
+    if (
+      result.outcome === "mechanic_unavailable" ||
+      result.outcome === "not_permitted" ||
+      result.outcome === "too_late"
+    ) {
       void queue.update();
     }
     return result;
   }
 
   /** If only the answer was lost, the list gets a newer version of the job, or a closed job leaves it. */
-  function isStillFailed({ job }: FailedTry): boolean {
+  function isStillFailed({ job }: Try): boolean {
     // Without a list, nobody knows, so the person must see the message.
     if (queue.data === undefined) return true;
-    const listed = queue.data.jobs.find(({ id }) => id === job.id);
+    const listed = findNewestJob(queue.data, job.id);
     return listed !== undefined && listed.version <= job.version;
   }
 
-  function describe({ job, request }: FailedTry): string {
-    const plate = formatPlate(job.plate);
-    return "mechanicId" in request ? text.moveJob.notSaved(plate) : text.job.notSaved(plate);
-  }
-
   const failedTry = failedTries.find(isStillFailed);
-  const message = refusal ?? (failedTry && describe(failedTry));
-  return { message, changeStatus: saveStatus, changeMechanic: saveMechanic };
+  return {
+    message: refusal ?? (failedTry && describeFailedTry(failedTry)),
+    changeStatus: (job, change, acceptsOneMore) =>
+      save(
+        { job, kind: "status", content: change, isAccepted: acceptsOneMore },
+        ({ requestNumber, isAccepted }) => {
+          const { version } = job;
+          const request = { requestNumber, version, change, acceptsOneMore: isAccepted };
+          return changeStatus(job.id, request, person.id);
+        },
+      ),
+    changeMechanic: (job, mechanicId) =>
+      save({ job, kind: "mechanic", content: mechanicId, isAccepted: false }, ({ requestNumber }) =>
+        changeMechanic(job.id, { requestNumber, version: job.version, mechanicId }, person.id),
+      ),
+    correct: (job, data) =>
+      save({ job, kind: "correction", content: data, isAccepted: false }, ({ requestNumber }) =>
+        correctJob(job.id, { requestNumber, version: job.version, ...data }, person.id),
+      ),
+    cancel: (job) =>
+      save({ job, kind: "cancellation", content: {}, isAccepted: false }, ({ requestNumber }) =>
+        cancelJob(job.id, { requestNumber, version: job.version }, person.id),
+      ),
+    returnToQueue: (job, acceptsSecondJob, mechanicId) => {
+      const mechanic = mechanicId === undefined ? {} : { mechanicId };
+      return save(
+        { job, kind: "return", content: mechanic, isAccepted: acceptsSecondJob },
+        ({ requestNumber, isAccepted }) => {
+          const { version } = job;
+          const request = { requestNumber, version, acceptsSecondJob: isAccepted, ...mechanic };
+          return returnJob(job.id, request, person.id);
+        },
+      );
+    },
+  };
+}
+
+/** Returns `undefined` if the page itself shows what happened. */
+function describeRefusal(
+  { job, kind }: Try,
+  result: ChangeStatusResult | ChangeMechanicResult | FrontDeskChangeResult,
+): string | undefined {
+  if (result.outcome === "job_changed" && result.job.status === "collected" && kind !== "return") {
+    return text.job.alreadyCollected;
+  }
+  // After a new status, the page shows the new buttons. Each other change goes away with its screen.
+  return (result.outcome === "job_changed" && kind !== "status") ||
+    result.outcome === "not_permitted"
+    ? text.moveJob.changedFirst(formatPlate(job.plate))
+    : undefined;
+}
+
+function describeFailedTry({ job, kind }: Try): string {
+  if (kind === "correction") return text.notSaved;
+  const plate = formatPlate(job.plate);
+  return kind === "mechanic" ? text.moveJob.notSaved(plate) : text.job.notSaved(plate);
 }

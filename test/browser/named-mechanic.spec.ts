@@ -1,18 +1,19 @@
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
-import { readJob } from "../../src/pages/api.ts";
-import type { JobWithHistory, QueueJob } from "../../src/shared/job.ts";
+import { expect, type Page } from "@playwright/test";
+import type { QueueJob } from "../../src/shared/job.ts";
 import { formatPlate } from "../../src/shared/plate.ts";
-import type { StaffRecord } from "../../src/shared/staff-record.ts";
 import { findProblems } from "./find-problems.ts";
 import {
   addJob,
   addPerson,
+  endAccess,
+  fetchJob,
   makeReady,
   newPhone,
   samplePin,
   signIn,
   takeJob,
   test,
+  title,
 } from "./phone.ts";
 import { stopTime, tap } from "./tap.ts";
 
@@ -21,25 +22,6 @@ const notComplete = "Penghapusan selesai setelah semua motor dipindahkan.";
 
 function changedFirst(plate: string): string {
   return `Perubahan untuk ${plate} tidak tersimpan, karena datanya baru saja berubah. Periksa lagi di antrean.`;
-}
-
-async function fetchJob(phone: APIRequestContext, jobId: number): Promise<JobWithHistory> {
-  const job = readJob(await (await phone.get(`/api/jobs/${jobId.toString()}`)).json());
-  if (job === undefined) throw new Error("The answer is not a motorcycle");
-  return job;
-}
-
-async function endAccess(
-  phoneOfWulan: APIRequestContext,
-  { id }: StaffRecord,
-  way: "stop" | "remove",
-): Promise<void> {
-  const response = await phoneOfWulan.post(`/api/staff/${id.toString()}/${way}`, { data: {} });
-  expect(response.status()).toBe(200);
-}
-
-function title(page: Page, name: string) {
-  return page.getByRole("heading", { level: 1, name, exact: true });
 }
 
 function moveForm(page: Page, plate: string) {
