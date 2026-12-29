@@ -207,7 +207,9 @@ test("after a lost answer, a changed form shows the person of the first try", as
   await page.getByLabel("Pemilik").uncheck();
   await page.getByLabel("Mekanik").check();
   await button(page, "Tambah karyawan").click();
-  await expect(page.getByRole("alert")).toContainText("sudah tersimpan dengan data pertama");
+  await expect(page.getByRole("alert")).toContainText(
+    "Karyawan ini sudah tersimpan dengan data yang Anda kirim pertama kali. Periksa lagi datanya.",
+  );
   expect(await page.evaluate(findProblems)).toEqual([]);
 
   await page.getByRole("link", { name }).click();

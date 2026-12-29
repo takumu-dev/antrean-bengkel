@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { isOpenState, type StatusChange } from "../../shared/job.ts";
-import { jobInRepairOf } from "../../shared/queue-rules.ts";
+import { jobsInRepairOf } from "../../shared/queue-rules.ts";
 import { isLastOwner } from "../../shared/staff-record.ts";
 import type { StaffRole } from "../../shared/staff.ts";
 import { needsQuestion, permittedChanges } from "../../shared/status-rules.ts";
@@ -10,7 +10,7 @@ import { JobDetail } from "../screens/job-detail.tsx";
 import { AddJob, CorrectJob } from "../screens/job-form.tsx";
 import { MyWork, TakenMessage } from "../screens/my-work.tsx";
 import { Navigation } from "../screens/navigation.tsx";
-import type { JobToAskAbout } from "../screens/job.ts";
+import type { JobsToAskAbout } from "../screens/job.ts";
 import { BackButton } from "../screens/parts.tsx";
 import { QrCodeScreen } from "../screens/qr-code.tsx";
 import { Queue } from "../screens/queue.tsx";
@@ -183,18 +183,18 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
   function jobAddress(jobId: number): string {
     return addressOf("job", jobId);
   }
-  function change(jobId: number, newChange: StatusChange, acceptsOneMore: boolean): JobToAskAbout {
+  function change(jobId: number, newChange: StatusChange, acceptsOneMore: boolean): JobsToAskAbout {
     const changedJob = shop.jobs.find(({ id }) => id === jobId);
     if (
       changedJob !== undefined &&
       !acceptsOneMore &&
       needsQuestion(newChange, changedJob, person.id)
     ) {
-      const jobInRepair = jobInRepairOf(person.id, shop.jobs);
-      if (jobInRepair !== undefined) return jobInRepair;
+      const jobsInRepair = jobsInRepairOf(person.id, shop.jobs);
+      if (jobsInRepair.length > 0) return jobsInRepair;
     }
     changeShop((old) => makeChange(old, jobId, newChange, person.name));
-    return undefined;
+    return [];
   }
   // An address with an unknown number, for example after a reload, shows the queue.
   const queue = (
@@ -231,11 +231,11 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
           jobs={shop.jobs}
           takenJobId={takenJobId}
           onTakeNext={(acceptsOneMore) => {
-            const jobInRepair = jobInRepairOf(person.id, shop.jobs);
-            if (jobInRepair !== undefined && !acceptsOneMore) return jobInRepair;
+            const jobsInRepair = jobsInRepairOf(person.id, shop.jobs);
+            if (jobsInRepair.length > 0 && !acceptsOneMore) return jobsInRepair;
             changeShop((old) => takeNext(old, person));
             onTaken(nextJobOf(shop, person)?.id);
-            return undefined;
+            return [];
           }}
           onChangeStatus={change}
         />

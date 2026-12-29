@@ -7,7 +7,7 @@ import type { StaffName } from "../../shared/staff.ts";
 import { permittedChanges } from "../../shared/status-rules.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
-import type { Job, JobToAskAbout } from "./job.ts";
+import type { Job, JobsToAskAbout } from "./job.ts";
 import { Question, StatusWord } from "./parts.tsx";
 import { StatusButtons } from "./status-buttons.tsx";
 
@@ -24,16 +24,17 @@ interface MyWorkProps {
   readonly takenJobId: number | undefined;
   /** The page saves a change. */
   readonly isSaving?: boolean;
-  readonly onTakeNext: (acceptsOneMore: boolean) => JobToAskAbout | Promise<JobToAskAbout>;
+  readonly onTakeNext: (acceptsOneMore: boolean) => JobsToAskAbout | Promise<JobsToAskAbout>;
   readonly onChangeStatus: (
     jobId: number,
     change: StatusChange,
     acceptsOneMore: boolean,
-  ) => JobToAskAbout | Promise<JobToAskAbout>;
+  ) => JobsToAskAbout | Promise<JobsToAskAbout>;
 }
 
 type TakeState =
-  { readonly step: "ready" | "taking" } | { readonly step: "asking"; readonly plate: string };
+  | { readonly step: "ready" | "taking" }
+  | { readonly step: "asking"; readonly jobsInRepair: JobsToAskAbout };
 
 export function MyWork(props: MyWorkProps): JSX.Element {
   const { mechanic, jobs, takenJobId, isSaving = false, onTakeNext, onChangeStatus } = props;
@@ -44,11 +45,9 @@ export function MyWork(props: MyWorkProps): JSX.Element {
 
   async function takeNext(acceptsOneMore: boolean): Promise<void> {
     setState({ step: "taking" });
-    const jobInRepair = await onTakeNext(acceptsOneMore);
+    const jobsInRepair = await onTakeNext(acceptsOneMore);
     ignoreTaps();
-    setState(
-      jobInRepair === undefined ? { step: "ready" } : { step: "asking", plate: jobInRepair.plate },
-    );
+    setState(jobsInRepair.length === 0 ? { step: "ready" } : { step: "asking", jobsInRepair });
   }
 
   return (
@@ -103,7 +102,9 @@ export function MyWork(props: MyWorkProps): JSX.Element {
 
       {state.step === "asking" && (
         <Question
-          question={text.myWork.takeOneMore(formatPlate(state.plate))}
+          question={text.myWork.takeOneMore(
+            state.jobsInRepair.map(({ plate }) => formatPlate(plate)),
+          )}
           yes={text.myWork.yes}
           onYes={() => void takeNext(true)}
           onNo={() => {

@@ -1,6 +1,12 @@
 import type { JobState, StatusChange } from "../shared/job.ts";
 import type { StaffRole } from "../shared/staff.ts";
 
+/** The first part of a question. With one job, it shows the plate. */
+function stillInRepair(plates: readonly string[]): string {
+  const jobs = plates.length === 1 ? plates.join() : `${plates.length.toString()} motor`;
+  return `${jobs} masih Anda kerjakan.`;
+}
+
 /** All Indonesian text of the pages. */
 export const text = {
   status: {
@@ -79,8 +85,8 @@ export const text = {
     waitingForOthers: (count: number) => `${count.toString()} motor menunggu mekanik lain.`,
     noJobs: "Anda belum mengerjakan motor.",
     taken: (plate: string) => `${plate} sekarang Anda kerjakan.`,
-    takeOneMore: (plate: string) =>
-      `${plate} masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?`,
+    takeOneMore: (platesInRepair: readonly string[]) =>
+      `${stillInRepair(platesInRepair)} Yakin mau mengerjakan motor lain juga?`,
     yes: "Ya, kerjakan",
   },
 
@@ -100,7 +106,8 @@ export const text = {
     chooseMechanic: "Pilih mekanik",
     alreadyOpen: (plate: string, status: string) =>
       `${plate} sudah ada di antrean dengan status "${status}". Tetap tambahkan?`,
-    firstTextIsSaved: "Motor ini sudah tersimpan dengan data pertama. Periksa lagi datanya.",
+    firstTextIsSaved:
+      "Motor ini sudah tersimpan dengan data yang Anda kirim pertama kali. Periksa lagi datanya.",
     addAnyway: "Ya, tambahkan",
   },
 
@@ -114,8 +121,8 @@ export const text = {
       ready_undone: "Urungkan",
       collected: "Sudah diambil pelanggan",
     } satisfies Record<StatusChange, string>,
-    continueToo: (plateInRepair: string, plate: string) =>
-      `${plateInRepair} masih Anda kerjakan. Yakin mau melanjutkan ${plate} juga?`,
+    continueToo: (platesInRepair: readonly string[], plate: string) =>
+      `${stillInRepair(platesInRepair)} Yakin mau melanjutkan ${plate} juga?`,
     yesContinue: "Ya, lanjutkan",
     notSaved: (plate: string) =>
       `Status ${plate} belum tersimpan. Periksa koneksi internet, lalu coba lagi.`,
@@ -197,7 +204,8 @@ export const text = {
     pinChanged: "PIN sudah diganti.",
     pinPossiblySaved:
       "Tidak ada jawaban dari server. PIN baru mungkin sudah tersimpan. Simpan lagi untuk memastikan.",
-    firstTextIsSaved: "Karyawan ini sudah tersimpan dengan data pertama. Periksa lagi datanya.",
+    firstTextIsSaved:
+      "Karyawan ini sudah tersimpan dengan data yang Anda kirim pertama kali. Periksa lagi datanya.",
     stopAccess: "Hentikan akses",
     stopQuestion: (name: string) =>
       `Hentikan akses ${name}? ${name} akan keluar dari semua HP dan PIN lama tidak berlaku lagi.`,

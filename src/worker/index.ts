@@ -283,8 +283,9 @@ async function answerStatusChange(
     case "changed":
       return Response.json(result.job);
     case "job_changed":
-    case "has_job_in_repair":
       return Response.json({ error: result.outcome, job: result.job }, { status: 409 });
+    case "has_job_in_repair":
+      return Response.json({ error: result.outcome, jobs: result.jobs }, { status: 409 });
     case "not_permitted":
       return failure(403, result.outcome);
     case "unknown_job":

@@ -92,7 +92,7 @@ test("a plate with an open job gives a question, and the front desk can continue
   await formButton(page).click();
 
   const question = page.getByRole("dialog");
-  await expect(question).not.toContainText("data pertama");
+  await expect(question).not.toContainText("pertama kali");
   await expect(question).toContainText('F 1234 AA sudah ada di antrean dengan status "Menunggu"');
   await question.getByRole("button", { name: "Batal" }).click();
   await expect(question).toBeHidden();
@@ -157,7 +157,8 @@ test("without a connection the app says that the job is not saved, and keeps the
   await expect(card(page, "F 1111 AA")).toBeVisible();
 });
 
-const firstTextIsSaved = "Motor ini sudah tersimpan dengan data pertama. Periksa lagi datanya.";
+const firstTextIsSaved =
+  "Motor ini sudah tersimpan dengan data yang Anda kirim pertama kali. Periksa lagi datanya.";
 
 /** The server saves the job, but the phone does not get the answer. */
 async function loseNextAnswer(page: Page): Promise<void> {

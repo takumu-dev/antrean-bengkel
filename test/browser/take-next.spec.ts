@@ -168,7 +168,7 @@ test("the page ignores the second tap also after the question is closed", async 
   let requests = 0;
   await useServer(page, { jobs: [own, waiting(2, "AE3365JM")] }, async (route) => {
     requests += 1;
-    await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: own } });
+    await route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [own] } });
   });
   await page.clock.install();
   await openMyWork(page);
@@ -190,6 +190,19 @@ test("the page ignores the second tap also after the question is closed", async 
 
   await tap(takeButton(page));
   await expect.poll(() => requests).toBe(2);
+});
+
+test("with more jobs in repair, the question shows their number", async ({ page }) => {
+  const own = [takenBy(agus, waiting(1, "B1234XYZ")), takenBy(agus, waiting(2, "AE3365JM"))];
+  await useServer(page, { jobs: [...own, waiting(3, "AG5540YV")] }, (route) =>
+    route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: own } }),
+  );
+  await openMyWork(page);
+  await takeButton(page).click();
+
+  await expect(page.getByRole("dialog")).toContainText(
+    "2 motor masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?",
+  );
 });
 
 test("a mechanic whose list is old sees that no job waits, and how many wait for others", async ({
@@ -376,7 +389,7 @@ test("after a lost answer to the question, the next tap does not ask again", asy
   await useServer(page, server, async (route, request) => {
     requests.push(request);
     if (!request.acceptsOneMore) {
-      await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: first } });
+      await route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [first] } });
     } else if (requests.length === 2) await route.abort();
     else {
       server.jobs = [first, takenBy(agus, second)];
@@ -428,7 +441,8 @@ test("the answer to the question says so to the server, and the next tap asks ag
     if (request.acceptsOneMore) {
       server.jobs = [first, takenBy(agus, second), waiting(3, "AG5540YV")];
       await route.fulfill({ json: takenBy(agus, second) });
-    } else await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: first } });
+    } else
+      await route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [first] } });
   });
   await openMyWork(page);
   await takeButton(page).click();
@@ -481,7 +495,11 @@ async function openMyWorkWithThreeJobs(
     if (request.acceptsOneMore) {
       server.jobs = [...own, takenBy(agus, next), later];
       await route.fulfill({ json: takenBy(agus, next) });
-    } else await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: own[0] } });
+    } else
+      await route.fulfill({
+        status: 409,
+        json: { error: "has_job_in_repair", jobs: own.slice(0, 1) },
+      });
   });
   await page.route(/\/api\/jobs\/\d+\/changes$/, async (route) => {
     changes.push(route.request().url());
@@ -760,7 +778,7 @@ test("all states of the screen are easy to read and to tap on a small phone", as
   let isLost = false;
   await useServer(page, server, async (route) => {
     if (isLost) await route.abort();
-    else await route.fulfill({ status: 409, json: { error: "has_job_in_repair", job: own } });
+    else await route.fulfill({ status: 409, json: { error: "has_job_in_repair", jobs: [own] } });
   });
   await page.setViewportSize({ width: 360, height: 640 });
   await page.clock.install();

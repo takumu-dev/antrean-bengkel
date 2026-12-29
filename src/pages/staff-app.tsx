@@ -337,17 +337,17 @@ function MyWorkScreen(props: MyWorkScreenProps): JSX.Element {
       isSaving={isSaving}
       onTakeNext={async (acceptsOneMore) => {
         onSaving(true);
-        const jobInRepair = await take.takeNext(acceptsOneMore);
+        const jobsInRepair = await take.takeNext(acceptsOneMore);
         onSaving(false);
-        return jobInRepair;
+        return jobsInRepair;
       }}
       onChangeStatus={async (jobId, newChange, acceptsOneMore) => {
         const job = jobs.find(({ id }) => id === jobId);
-        if (job === undefined) return undefined;
+        if (job === undefined) return [];
         onSaving(true);
         const result = await change.changeStatus(job, newChange, acceptsOneMore);
         onSaving(false);
-        return result.outcome === "has_job_in_repair" ? result.job : undefined;
+        return result.outcome === "has_job_in_repair" ? result.jobs : [];
       }}
     />
   );
@@ -389,7 +389,7 @@ function JobScreen(props: JobScreenProps): JSX.Element {
             const result = await change.changeStatus(job, newChange, acceptsOneMore);
             onSaving(false);
             if (result.outcome === "changed" || result.outcome === "job_changed") show(result.job);
-            return result.outcome === "has_job_in_repair" ? result.job : undefined;
+            return result.outcome === "has_job_in_repair" ? result.jobs : [];
           }}
         />
       )}

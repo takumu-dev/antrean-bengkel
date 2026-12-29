@@ -4,13 +4,13 @@ import type { StatusChange } from "../../shared/job.ts";
 import { formatPlateInText } from "../../shared/plate.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
-import type { JobToAskAbout } from "./job.ts";
+import type { JobsToAskAbout } from "./job.ts";
 import { Question } from "./parts.tsx";
 
 export type ChangeStatus = (
   change: StatusChange,
   acceptsOneMore: boolean,
-) => JobToAskAbout | Promise<JobToAskAbout>;
+) => JobsToAskAbout | Promise<JobsToAskAbout>;
 
 interface StatusButtonsProps {
   readonly plate: string;
@@ -23,7 +23,7 @@ interface StatusButtonsProps {
 type ButtonState =
   | { readonly step: "ready" }
   | { readonly step: "saving"; readonly change: StatusChange }
-  | { readonly step: "asking"; readonly change: StatusChange; readonly plate: string };
+  | { readonly step: "asking"; readonly change: StatusChange; readonly jobs: JobsToAskAbout };
 
 /** The normal changes of section 5.1 of the specification. "Take next" has its own button. */
 export function StatusButtons(props: StatusButtonsProps): JSX.Element {
@@ -42,13 +42,9 @@ export function StatusButtons(props: StatusButtonsProps): JSX.Element {
 
   async function save(change: StatusChange, acceptsOneMore: boolean): Promise<void> {
     setState({ step: "saving", change });
-    const jobInRepair = await onChange(change, acceptsOneMore);
+    const jobs = await onChange(change, acceptsOneMore);
     ignoreTaps();
-    setState(
-      jobInRepair === undefined
-        ? { step: "ready" }
-        : { step: "asking", change, plate: jobInRepair.plate },
-    );
+    setState(jobs.length === 0 ? { step: "ready" } : { step: "asking", change, jobs });
   }
 
   return (
@@ -69,7 +65,10 @@ export function StatusButtons(props: StatusButtonsProps): JSX.Element {
       ))}
       {state.step === "asking" && (
         <Question
-          question={text.job.continueToo(formatPlateInText(state.plate), formatPlateInText(plate))}
+          question={text.job.continueToo(
+            state.jobs.map((job) => formatPlateInText(job.plate)),
+            formatPlateInText(plate),
+          )}
           yes={text.job.yesContinue}
           onYes={() => void save(state.change, true)}
           onNo={() => {

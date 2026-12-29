@@ -252,6 +252,11 @@ test("a mechanic confirms that they continue a job while another job is in repai
   );
   await question.getByRole("button", { name: "Ya, lanjutkan" }).click();
   await expect(paused).toContainText("Dikerjakan");
+
+  await page.getByRole("button", { name: "Kerjakan motor berikutnya" }).click();
+  await expect(question).toContainText(
+    "2 motor masih Anda kerjakan. Yakin mau mengerjakan motor lain juga?",
+  );
 });
 
 test("the second of two fast taps does not undo the change", async ({ page }) => {
