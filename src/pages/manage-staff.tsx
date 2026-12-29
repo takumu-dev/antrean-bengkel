@@ -124,25 +124,30 @@ function AddScreen({ owner, live, staff, onSaving, onSaved }: AddScreenProps): J
   const [usedNames] = useState(() =>
     staff.filter(({ isRemoved }) => !isRemoved).map(({ name }) => name),
   );
-  // The server saves a request with the same number one time only. The same text keeps its number.
+  // As in the form for a new motorcycle, the same text keeps its request number, and a different text
+  // also sends the numbers before it.
   const requestNumbersRef = useRef(new Map<string, string>());
 
   return (
     <AddStaff
       usedNames={usedNames}
+      memberAddress={memberAddress}
       onAdd={async (person) => {
         const content = JSON.stringify([person.name, person.roles, person.pin]);
         const requestNumber = requestNumbersRef.current.get(content) ?? crypto.randomUUID();
         requestNumbersRef.current.set(content, requestNumber);
+        const earlierRequestNumbers = [...requestNumbersRef.current.values()].filter(
+          (number) => number !== requestNumber,
+        );
         onSaving(true);
-        const result = await saveNewStaffMember({ ...person, requestNumber }, owner.id);
+        const result = await saveNewStaffMember(
+          { ...person, requestNumber, earlierRequestNumbers },
+          owner.id,
+        );
         onSaving(false);
-        if (result.outcome === "saved") {
-          live.showSavedPerson(result.person);
-          onSaved(result.person.name);
-          return "saved";
-        }
-        return result.outcome === "name_taken" ? "name_taken" : "not_saved";
+        if ("person" in result) live.showSavedPerson(result.person);
+        if (result.outcome === "saved") onSaved(result.person.name);
+        return result;
       }}
     />
   );

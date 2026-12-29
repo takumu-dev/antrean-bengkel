@@ -1,4 +1,6 @@
 import { expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { isQueueJob, isStaffRecord, readJob } from "../../src/pages/api.ts";
+import type { QueueJob } from "../../src/shared/job.ts";
 import { formatPlate } from "../../src/shared/plate.ts";
 import type { StaffRecord } from "../../src/shared/staff-record.ts";
 import type { StaffRole } from "../../src/shared/staff.ts";
@@ -33,16 +35,20 @@ async function addPerson(
     data: { name: newName(), roles, pin: samplePin, requestNumber: crypto.randomUUID() },
   });
   expect(response.status()).toBe(201);
-  return (await response.json()) as StaffRecord;
+  const person: unknown = await response.json();
+  if (!isStaffRecord(person)) throw new Error("The answer is not a staff member");
+  return person;
 }
 
 /** Takes the oldest waiting job. */
-async function takeJob(phone: APIRequestContext): Promise<{ id: number; plate: string }> {
+async function takeJob(phone: APIRequestContext): Promise<QueueJob> {
   const response = await phone.post("/api/jobs/take-next", {
     data: { requestNumber: crypto.randomUUID(), acceptsOneMore: true },
   });
   expect(response.status()).toBe(200);
-  return (await response.json()) as { id: number; plate: string };
+  const job: unknown = await response.json();
+  if (!isQueueJob(job)) throw new Error("The answer is not a motorcycle");
+  return job;
 }
 
 async function addJob(phone: APIRequestContext, plate: string): Promise<void> {
@@ -59,7 +65,7 @@ async function addJob(phone: APIRequestContext, plate: string): Promise<void> {
 
 async function makeReady(phone: APIRequestContext, jobId: number): Promise<void> {
   const address = `/api/jobs/${jobId.toString()}`;
-  const { version } = (await (await phone.get(address)).json()) as { version: number };
+  const version = readJob(await (await phone.get(address)).json())?.version;
   const response = await phone.post(`${address}/changes`, {
     data: { requestNumber: crypto.randomUUID(), change: "ready", version },
   });
@@ -176,6 +182,43 @@ test("without a connection a new person is not saved, and the next tap adds one 
 
   await expect(title(page, "Karyawan")).toBeVisible();
   await expect(person(page, name)).toHaveCount(1);
+});
+
+test("after a lost answer, a changed form shows the person of the first try", async ({
+  page,
+  phoneOfWulan,
+}) => {
+  await page.goto("/#/staff/add");
+  const name = newName();
+  await page.getByLabel("Nama").fill(name);
+  await page.getByLabel("Pemilik").check();
+  await page.getByLabel("PIN").fill(newPin);
+  await page.route(
+    "/api/staff",
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await button(page, "Tambah karyawan").click();
+  await expect(page.getByRole("alert")).toContainText("Belum tersimpan.");
+
+  await page.getByLabel("Pemilik").uncheck();
+  await page.getByLabel("Mekanik").check();
+  await button(page, "Tambah karyawan").click();
+  await expect(page.getByRole("alert")).toContainText("sudah tersimpan dengan data pertama");
+  expect(await page.evaluate(findProblems)).toEqual([]);
+
+  await page.getByRole("link", { name }).click();
+  await expect(title(page, name)).toBeVisible();
+  await expect(page.getByText("Pemilik", { exact: true })).toBeVisible();
+
+  // The last owner of the other tests is Wulan.
+  await confirm(page, "Hapus karyawan", "Ya, hapus");
+  await expect(title(page, "Karyawan")).toBeVisible();
+  const response = await phoneOfWulan.get("/api/staff");
+  expect(await response.text()).not.toContain(name);
 });
 
 test("a stop asks first, and the list on the phone of that person goes away in 12 seconds", async ({
@@ -385,6 +428,31 @@ test("after a lost answer to a stop, the next update shows that the access is st
 
   await confirm(page, "Hentikan akses", "Ya, hentikan");
   await expect(page.getByText("Akses dihentikan")).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByRole("alert")).toBeHidden();
+});
+
+test("after a lost answer to a new PIN, the owner knows that it is possibly saved", async ({
+  page,
+  phoneOfWulan,
+}) => {
+  const mechanic = await addPerson(phoneOfWulan);
+  await openPerson(page, mechanic);
+  await page.route(
+    "/api/staff/*/pin",
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await button(page, "Buat PIN baru").click();
+  await page.getByLabel("PIN").fill(newPin);
+  await button(page, "Simpan").click();
+  await expect(page.getByRole("alert")).toContainText("PIN baru mungkin sudah tersimpan.");
+  expect(await page.evaluate(findProblems)).toEqual([]);
+
+  await button(page, "Simpan").click();
+  await expect(page.getByText("PIN sudah diganti.")).toBeVisible();
   await expect(page.getByRole("alert")).toBeHidden();
 });
 

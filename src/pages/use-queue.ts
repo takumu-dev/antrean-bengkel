@@ -12,7 +12,7 @@ interface QueueData {
   /** The open jobs, and the closed jobs that the page knows from other answers of the server. */
   readonly jobs: readonly StaffJob[];
   /** The numbers of the jobs that need another mechanic. */
-  readonly jobsToMove: readonly number[];
+  readonly jobIdsToMove: readonly number[];
   readonly updateTime: Date;
 }
 
@@ -49,7 +49,7 @@ export function useQueue(): LiveQueue {
     setFailures(0);
     setData((old) => ({
       jobs: addClosedJobs(answer.jobs, old),
-      jobsToMove: answer.jobsToMove,
+      jobIdsToMove: answer.jobIdsToMove,
       updateTime: new Date(),
     }));
   }, []);
@@ -78,7 +78,7 @@ export function useQueue(): LiveQueue {
     setData((old) => ({
       jobs: addClosedJobs(jobs, old),
       // Only the regular update brings these numbers.
-      jobsToMove: old?.jobsToMove ?? [],
+      jobIdsToMove: old?.jobIdsToMove ?? [],
       updateTime: new Date(),
     }));
   }, []);

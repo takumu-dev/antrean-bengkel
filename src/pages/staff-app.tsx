@@ -293,7 +293,7 @@ function QueueScreen({ queue, canAdd }: QueueScreenProps): JSX.Element {
   return (
     <Queue
       jobs={queue.data.jobs}
-      jobsToMove={queue.data.jobsToMove}
+      jobIdsToMove={queue.data.jobIdsToMove}
       addAddress={canAdd ? addAddress : undefined}
       jobAddress={jobAddress}
     />

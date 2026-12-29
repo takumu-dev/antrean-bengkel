@@ -197,7 +197,7 @@ async function answerQueue(env: Env, sender: StaffMember): Promise<Response> {
   // Only the front desk can give a job to another mechanic. A mechanic does not get this list.
   if (!isFrontDesk(sender)) return Response.json({ jobs });
   const jobsToMove = await findJobsToMove(env.DB, jobs);
-  return Response.json({ jobs, jobsToMove: jobsToMove.map(({ id }) => id) });
+  return Response.json({ jobs, jobIdsToMove: jobsToMove.map(({ id }) => id) });
 }
 
 async function answerNewStaffMember(request: Request, env: Env, phone: Phone): Promise<Response> {
@@ -208,6 +208,8 @@ async function answerNewStaffMember(request: Request, env: Env, phone: Phone): P
   switch (result.outcome) {
     case "saved":
       return Response.json(result.person, { status: 201 });
+    case "earlier_try_saved":
+      return Response.json({ error: result.outcome, person: result.person }, { status: 409 });
     case "name_taken":
       return failure(409, result.outcome);
     case "not_signed_in":
@@ -327,10 +329,13 @@ async function readNewStaffMember(request: Request): Promise<NewStaffMember | un
   if (body === undefined) return undefined;
   const [name, pin, roles] = [readText(body, "name"), readNewPin(body), readRoles(body)];
   const requestNumber = readText(body, "requestNumber");
+  const earlierRequestNumbers = readEarlierRequestNumbers(body);
   if (!hasLength(name, longestStaffName) || pin === undefined || roles === undefined) {
     return undefined;
   }
-  return isRequestNumber(requestNumber) ? { name, roles, pin, requestNumber } : undefined;
+  return isRequestNumber(requestNumber) && earlierRequestNumbers !== undefined
+    ? { name, roles, pin, requestNumber, earlierRequestNumbers }
+    : undefined;
 }
 
 /** Returns `undefined` if there is no PIN, or if an attacker would try it first. */

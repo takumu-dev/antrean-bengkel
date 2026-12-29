@@ -1,7 +1,13 @@
 import type { JSX } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { NewStaffMember, StaffRecord } from "../../shared/staff-record.ts";
-import { isStaffRole, longestStaffName, normalizeName, staffRoles } from "../../shared/staff.ts";
+import {
+  isStaffRole,
+  longestStaffName,
+  normalizeName,
+  staffRoles,
+  type StaffName,
+} from "../../shared/staff.ts";
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 import { JobsToMove } from "./jobs-to-move.tsx";
@@ -119,12 +125,16 @@ interface StaffDetailProps {
 
 type StaffChange = "new_pin" | "stop" | "remove";
 
+interface LastSave {
+  readonly change: StaffChange;
+  readonly state: "saving" | "failed";
+}
+
 export function StaffDetail(props: StaffDetailProps): JSX.Element {
   const { member, isLastOwner, isSelf, jobAddress, isSaving = false } = props;
   const { accessStopped, isRemoved } = member;
   const [step, setStep] = useState<"none" | "pin_changed" | StaffChange>("none");
-  const [savingChange, setSavingChange] = useState<StaffChange>();
-  const [failedChange, setFailedChange] = useState<StaffChange>();
+  const [lastSave, setLastSave] = useState<LastSave>();
   const permitted = {
     new_pin: !isRemoved,
     stop: !accessStopped && !isLastOwner,
@@ -138,16 +148,18 @@ export function StaffDetail(props: StaffDetailProps): JSX.Element {
     setStep("none");
   }
 
+  function isSavingNow(change: StaffChange): boolean {
+    return lastSave?.state === "saving" && lastSave.change === change;
+  }
+
   async function save(change: StaffChange, isSaved: Saved): Promise<void> {
-    setFailedChange(undefined);
-    setSavingChange(change);
+    setLastSave({ change, state: "saving" });
     // The form of the PIN stays, so that its text is not lost.
     if (change !== "new_pin") close();
     const succeeds = await isSaved;
     ignoreTaps();
-    setSavingChange(undefined);
-    if (!succeeds) setFailedChange(change);
-    else if (change === "new_pin") setStep("pin_changed");
+    setLastSave(succeeds ? undefined : { change, state: "failed" });
+    if (succeeds && change === "new_pin") setStep("pin_changed");
   }
 
   return (
@@ -190,7 +202,7 @@ export function StaffDetail(props: StaffDetailProps): JSX.Element {
             setStep("stop");
           }}
         >
-          {savingChange === "stop" ? text.saving : text.staff.stopAccess}
+          {isSavingNow("stop") ? text.saving : text.staff.stopAccess}
         </button>
       )}
       {permitted.remove && (
@@ -202,13 +214,13 @@ export function StaffDetail(props: StaffDetailProps): JSX.Element {
             setStep("remove");
           }}
         >
-          {savingChange === "remove" ? text.saving : text.staff.remove}
+          {isSavingNow("remove") ? text.saving : text.staff.remove}
         </button>
       )}
-      {/* If only the answer was lost, the next update shows that the change is saved. */}
-      {failedChange !== undefined && permitted[failedChange] && (
+      {/* If only the answer was lost, the next update shows a stop or a removal, but not a new PIN. */}
+      {lastSave?.state === "failed" && permitted[lastSave.change] && (
         <p ref={showWholeMessage} class="error" role="alert">
-          {text.notSaved}
+          {lastSave.change === "new_pin" ? text.staff.pinPossiblySaved : text.notSaved}
         </p>
       )}
       {member.jobsToMove.length > 0 && (
@@ -265,19 +277,28 @@ function NewPin({ hint, isSaving, onSubmit }: NewPinProps): JSX.Element {
   );
 }
 
-type NewPerson = Omit<NewStaffMember, "requestNumber">;
-type AddOutcome = "saved" | "name_taken" | "not_saved";
+type NewPerson = Pick<NewStaffMember, "name" | "roles" | "pin">;
+
+type AddResult =
+  | { readonly outcome: "saved" | "name_taken" | "not_saved" }
+  | { readonly outcome: "earlier_try_saved"; readonly person: StaffName };
+
+type AddState =
+  | { readonly step: "typing" | "saving" | "not_saved" }
+  /** An earlier try of this form is saved, but the phone did not get the answer. */
+  | { readonly step: "earlier_try_saved"; readonly person: StaffName };
 
 interface AddStaffProps {
   readonly usedNames: readonly string[];
   /** After "saved", it goes to the next screen. */
-  readonly onAdd: (person: NewPerson) => AddOutcome | Promise<AddOutcome>;
+  readonly onAdd: (person: NewPerson) => AddResult | Promise<AddResult>;
+  readonly memberAddress: (staffId: number) => string;
 }
 
-export function AddStaff({ usedNames, onAdd }: AddStaffProps): JSX.Element {
+export function AddStaff({ usedNames, onAdd, memberAddress }: AddStaffProps): JSX.Element {
   const [errors, setErrors] = useState<Partial<Record<keyof NewPerson, string>>>({});
-  const [hasFailed, setHasFailed] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [state, setState] = useState<AddState>({ step: "typing" });
+  const isSaving = state.step === "saving";
 
   async function submit(element: HTMLFormElement): Promise<void> {
     const form = new FormData(element);
@@ -294,17 +315,20 @@ export function AddStaff({ usedNames, onAdd }: AddStaffProps): JSX.Element {
     if (pinError !== undefined) newErrors.pin = pinError;
 
     setErrors(newErrors);
-    setHasFailed(false);
+    setState({ step: "typing" });
     const names = Object.keys(newErrors);
     if (names.length > 0) {
       focusFirstError(element, names);
       return;
     }
-    setIsSaving(true);
-    const outcome = await onAdd({ name, roles, pin });
-    setIsSaving(false);
-    setHasFailed(outcome === "not_saved");
-    if (outcome === "name_taken") {
+    setState({ step: "saving" });
+    const result = await onAdd({ name, roles, pin });
+    if (result.outcome === "earlier_try_saved") {
+      setState({ step: result.outcome, person: result.person });
+      return;
+    }
+    setState({ step: result.outcome === "not_saved" ? "not_saved" : "typing" });
+    if (result.outcome === "name_taken") {
       setErrors({ name: text.staff.nameTaken });
       focusFirstError(element, ["name"]);
     }
@@ -346,10 +370,20 @@ export function AddStaff({ usedNames, onAdd }: AddStaffProps): JSX.Element {
           {isSaving ? text.saving : text.staff.add}
         </button>
       </form>
-      {hasFailed && (
+      {state.step === "not_saved" && (
         <p ref={showWholeMessage} class="error" role="alert">
           {text.notSaved}
         </p>
+      )}
+      {state.step === "earlier_try_saved" && (
+        <div ref={showWholeMessage}>
+          <p class="error" role="alert">
+            {text.staff.firstTextIsSaved}
+          </p>
+          <a class="button second" href={memberAddress(state.person.id)}>
+            {state.person.name}
+          </a>
+        </div>
       )}
     </>
   );

@@ -39,16 +39,16 @@ export function onRefusedSignIn(listener: () => void): () => void {
 export interface QueueAnswer {
   readonly jobs: readonly QueueJob[];
   /** The numbers of the jobs that need another mechanic. Only the front desk gets them. */
-  readonly jobsToMove: readonly number[];
+  readonly jobIdsToMove: readonly number[];
 }
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
 export async function fetchQueue(): Promise<QueueAnswer | undefined> {
   const answer = await send("/api/jobs");
   const jobs = readJobs(answer?.body);
-  const ids = readProperty(answer?.body, "jobsToMove") ?? [];
+  const ids = readProperty(answer?.body, "jobIdsToMove") ?? [];
   return jobs !== undefined && Array.isArray(ids) && ids.every((id) => typeof id === "number")
-    ? { jobs, jobsToMove: ids }
+    ? { jobs, jobIdsToMove: ids }
     : undefined;
 }
 
@@ -184,21 +184,24 @@ export async function fetchStaff(): Promise<readonly StaffRecord[] | undefined> 
 }
 
 export type SaveStaffResult =
-  | { readonly outcome: "saved"; readonly person: StaffRecord }
-  | {
-      readonly outcome:
-        | "name_taken"
-        /** Another owner changed the staff first, so this page is too old. */
-        | "refused"
-        | "not_saved";
-    };
+  { readonly outcome: "saved"; readonly person: StaffRecord } | { readonly outcome: "not_saved" };
+
+export type AddStaffResult =
+  | { readonly outcome: "saved" | "earlier_try_saved"; readonly person: StaffRecord }
+  | { readonly outcome: "name_taken" | "not_saved" };
 
 /** The person is saved only if the server says so. */
 export async function saveNewStaffMember(
   input: NewStaffMember,
   senderId: number,
-): Promise<SaveStaffResult> {
-  return readSaveStaffResult(await sendChange("/api/staff", input, senderId));
+): Promise<AddStaffResult> {
+  const answer = await sendChange("/api/staff", input, senderId);
+  const error = readProperty(answer?.body, "error");
+  const earlierPerson = readProperty(answer?.body, "person");
+  if (error === "earlier_try_saved" && isStaffRecord(earlierPerson)) {
+    return { outcome: error, person: earlierPerson };
+  }
+  return error === "name_taken" ? { outcome: error } : readSaveStaffResult(answer);
 }
 
 /** This also gives the access back to a person whose access is stopped. */
@@ -222,11 +225,9 @@ export async function endAccess(
 
 function readSaveStaffResult(answer: Answer | undefined): SaveStaffResult {
   const isSaved = answer?.status === 200 || answer?.status === 201;
-  if (isSaved && isStaffRecord(answer.body)) return { outcome: "saved", person: answer.body };
-  const error = readProperty(answer?.body, "error");
-  if (error === "name_taken") return { outcome: error };
-  const isRefused = error === "last_owner" || error === "unknown_person";
-  return { outcome: isRefused ? "refused" : "not_saved" };
+  return isSaved && isStaffRecord(answer.body)
+    ? { outcome: "saved", person: answer.body }
+    : { outcome: "not_saved" };
 }
 
 interface Answer {
@@ -304,7 +305,7 @@ function isJobEvent(value: unknown): value is JobEvent {
   );
 }
 
-function isQueueJob(value: unknown): value is QueueJob {
+export function isQueueJob(value: unknown): value is QueueJob {
   return isStaffJob(value) && isOpenState(value.status);
 }
 
@@ -340,7 +341,7 @@ function isStaffMember(value: unknown): value is StaffMember {
   return isStaffName(value) && Array.isArray(roles) && roles.every(isStaffRole);
 }
 
-function isStaffRecord(value: unknown): value is StaffRecord {
+export function isStaffRecord(value: unknown): value is StaffRecord {
   const jobsToMove = readProperty(value, "jobsToMove");
   return (
     isStaffMember(value) &&

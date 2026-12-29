@@ -195,6 +195,9 @@ export const text = {
     newPinHint: "Setelah PIN diganti, karyawan ini harus masuk lagi di semua HP.",
     newOwnPinHint: "Setelah PIN diganti, Anda harus masuk lagi di semua HP lain.",
     pinChanged: "PIN sudah diganti.",
+    pinPossiblySaved:
+      "Tidak ada jawaban dari server. PIN baru mungkin sudah tersimpan. Simpan lagi untuk memastikan.",
+    firstTextIsSaved: "Karyawan ini sudah tersimpan dengan data pertama. Periksa lagi datanya.",
     stopAccess: "Hentikan akses",
     stopQuestion: (name: string) =>
       `Hentikan akses ${name}? ${name} akan keluar dari semua HP dan PIN lama tidak berlaku lagi.`,
@@ -207,7 +210,7 @@ export const text = {
     endOfRemoval: "Penghapusan selesai setelah semua motor dipindahkan.",
     jobsToMove: "Motor yang masih perlu mekanik lain",
     lastOwner:
-      "Ini satu-satunya pemilik, jadi aksesnya tidak bisa dihentikan dan namanya tidak bisa dihapus.",
+      "Ini satu-satunya pemilik yang bisa masuk, jadi aksesnya tidak bisa dihentikan dan namanya tidak bisa dihapus.",
     tvAddress: "Alamat TV",
     tvExplanation: "Buka alamat ini di TV ruang tunggu.",
     openTv: "Buka layar TV",

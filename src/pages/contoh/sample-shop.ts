@@ -1,6 +1,6 @@
 import { isOpenState, type JobState, type StatusChange } from "../../shared/job.ts";
 import { jobsToTake, needsMechanic } from "../../shared/queue-rules.ts";
-import type { StaffRecord } from "../../shared/staff-record.ts";
+import { isRemovalComplete, type StaffRecord } from "../../shared/staff-record.ts";
 import type { StaffName } from "../../shared/staff.ts";
 import { statusAfter } from "../../shared/status-rules.ts";
 import type { Job, JobEvent, JobInput } from "../screens/job.ts";
@@ -151,7 +151,7 @@ export function staffRecordsOf({ staff, jobs }: SampleShop): readonly StaffRecor
       ...member,
       jobsToMove: member.accessStopped ? jobs.filter((job) => needsMechanic(job, member.id)) : [],
     }))
-    .filter(({ isRemoved, jobsToMove }) => !isRemoved || jobsToMove.length > 0);
+    .filter((person) => !isRemovalComplete(person));
 }
 
 export function changeStaffMember(

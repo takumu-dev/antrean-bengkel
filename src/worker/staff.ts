@@ -1,6 +1,10 @@
 import type { QueueJob } from "../shared/job.ts";
 import { needsMechanic } from "../shared/queue-rules.ts";
-import type { NewStaffMember, StaffRecord } from "../shared/staff-record.ts";
+import {
+  isRemovalComplete,
+  type NewStaffMember,
+  type StaffRecord,
+} from "../shared/staff-record.ts";
 import { normalizeName } from "../shared/staff.ts";
 import { findSender, hashPin, keyOfName, readRow, type Phone, type StaffRow } from "./access.ts";
 import { hash, randomHex } from "./hash.ts";
@@ -19,13 +23,20 @@ const senderIsSignedIn = "EXISTS (SELECT 1 FROM session WHERE token_hash = ?1)";
 const ownersWithAccess = `SELECT id FROM staff WHERE pin_hash IS NOT NULL
   AND EXISTS (SELECT 1 FROM json_each(roles) WHERE value = 'owner')`;
 
+/**
+ * The owner did not see that an earlier try is saved, and changed the form. ?2 is the list of the
+ * request numbers of the earlier tries.
+ */
+const isOfEarlierTry = `removed_time IS NULL
+  AND request_number IN (SELECT value FROM json_each(?2))`;
+
 /** The other statements of a batch have it, so that they do nothing if the new PIN is not saved. */
 const pinIsSaved = "EXISTS (SELECT 1 FROM staff WHERE pin_salt = ?1)";
 
 /** The active staff, and each removed person whom a job still needs. */
 export async function listStaff(db: D1Database): Promise<readonly StaffRecord[]> {
   const records = await readRecords(db);
-  return records.filter(({ isRemoved, jobsToMove }) => !isRemoved || jobsToMove.length > 0);
+  return records.filter((person) => !isRemovalComplete(person));
 }
 
 /** The jobs that need another mechanic, because their mechanic has no access any more. */
@@ -40,7 +51,8 @@ export async function findJobsToMove(
 }
 
 export type AddStaffResult =
-  | { readonly outcome: "saved"; readonly person: StaffRecord }
+  /** "earlier_try_saved": the person has the first text of the form, and not the text of this request. */
+  | { readonly outcome: "saved" | "earlier_try_saved"; readonly person: StaffRecord }
   | { readonly outcome: "name_taken" | "not_signed_in" };
 
 export async function addStaff(
@@ -52,16 +64,19 @@ export async function addStaff(
   const name = normalizeName(input.name);
   const pinSalt = randomHex(16);
   const pinHash = await hashPin(secret, input.pin, pinSalt);
+  const earlierRequestNumbers = JSON.stringify(input.earlierRequestNumbers);
   await db.batch([
     // It conflicts with an active person of the same name, or with the same request before.
     db
       .prepare(
         `INSERT INTO staff (name, roles, pin_hash, pin_salt, request_number)
-         SELECT ?2, ?3, ?4, ?5, ?6 WHERE ${senderIsSignedIn}
+         SELECT ?3, ?4, ?5, ?6, ?7 WHERE ${senderIsSignedIn}
+           AND NOT EXISTS (SELECT 1 FROM staff WHERE ${isOfEarlierTry})
          ON CONFLICT DO NOTHING`,
       )
       .bind(
         await tokenHashOf(sender),
+        earlierRequestNumbers,
         name,
         JSON.stringify(input.roles),
         pinHash,
@@ -71,11 +86,17 @@ export async function addStaff(
     await openLock(db, secret, name, pinSalt),
   ]);
   const row = await db
-    .prepare("SELECT id FROM staff WHERE request_number = ?")
-    .bind(input.requestNumber)
-    .first<{ readonly id: number }>();
+    .prepare(
+      `SELECT id, request_number = ?1 AS isOfThisTry FROM staff
+       WHERE request_number = ?1 OR (${isOfEarlierTry})
+       ORDER BY isOfThisTry DESC LIMIT 1`,
+    )
+    .bind(input.requestNumber, earlierRequestNumbers)
+    .first<{ readonly id: number; readonly isOfThisTry: number }>();
   const person = row === null ? undefined : await findRecord(db, row.id);
-  if (person !== undefined) return { outcome: "saved", person };
+  if (person !== undefined) {
+    return { outcome: row?.isOfThisTry === 1 ? "saved" : "earlier_try_saved", person };
+  }
   const isSignedIn = (await findSender(db, sender, now)) !== null;
   return { outcome: isSignedIn ? "name_taken" : "not_signed_in" };
 }

@@ -23,6 +23,12 @@ function setUp(code: string, name = "Sari", pin = newPin): Promise<Response> {
   });
 }
 
+async function sendAsOwner(address: string, data: object): Promise<Response> {
+  const response = await fetchAs(1, address, { method: "POST", body: JSON.stringify(data) });
+  expect(response.ok).toBe(true);
+  return response;
+}
+
 function fetchSession(cookie: string): Promise<Response> {
   return exports.default.fetch(`${origin}/api/session`, { headers: { Cookie: cookie } });
 }
@@ -121,6 +127,38 @@ test("the name of a person who is not an owner is refused, and the code still wo
   expect(await response.json()).toEqual({ error: "name_taken" });
   expect((await signIn("Agus")).status).toBe(200);
   expect((await setUp(code)).status).toBe(200);
+});
+
+test("a removed person does not keep a name from a new owner", async () => {
+  await sendAsOwner("/api/staff/3/remove", {});
+
+  const response = await setUp(await addCode(), "Agus");
+
+  expect(response.status).toBe(200);
+  const owner = await response.json<{ id: number }>();
+  expect(owner).toMatchObject({ name: "Agus", roles: ["owner"] });
+  expect(owner.id).not.toBe(3);
+});
+
+test("for an owner who was removed and added again, a code ends the sign-ins of the new person", async () => {
+  // The first Tono is removed and has the lower number.
+  for (const isRemoved of [true, false]) {
+    const data = { name: "Tono", roles: ["owner"], pin: "482915" };
+    const requestNumber = crypto.randomUUID();
+    const { id } = await (
+      await sendAsOwner("/api/staff", { ...data, requestNumber })
+    ).json<{
+      id: number;
+    }>();
+    if (isRemoved) await sendAsOwner(`/api/staff/${id.toString()}/remove`, {});
+  }
+  const oldPhone = readCookie(await signIn("Tono", "482915"));
+  expect((await fetchSession(oldPhone)).status).toBe(200);
+
+  expect((await setUp(await addCode(), "Tono")).status).toBe(200);
+
+  expect((await fetchSession(oldPhone)).status).toBe(401);
+  expect((await signIn("Tono", "482915")).status).toBe(401);
 });
 
 test("only a person with a working code learns that a name is in use", async () => {

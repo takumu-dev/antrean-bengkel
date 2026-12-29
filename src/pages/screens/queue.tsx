@@ -16,16 +16,16 @@ type CardJob = Pick<
 interface QueueProps {
   readonly jobs: readonly CardJob[];
   /** The numbers of the jobs that need another mechanic. A mechanic does not get them. */
-  readonly jobsToMove?: readonly number[];
+  readonly jobIdsToMove?: readonly number[];
   /** Only the front desk and the owner can add a job. */
   readonly addAddress: string | undefined;
   readonly jobAddress: (jobId: number) => string;
 }
 
 export function Queue(props: QueueProps): JSX.Element {
-  const { jobs, jobsToMove = [], addAddress, jobAddress } = props;
+  const { jobs, jobIdsToMove = [], addAddress, jobAddress } = props;
   const groupsRef = useRef<HTMLDivElement>(null);
-  const jobsOfNotice = jobs.filter(({ id }) => jobsToMove.includes(id));
+  const jobsOfNotice = jobs.filter(({ id }) => jobIdsToMove.includes(id));
   const groups = openStates.map((status) => {
     const groupJobs = jobs.filter((job) => job.status === status);
     return { status, groupJobs, title: text.queue.group(text.status[status], groupJobs.length) };

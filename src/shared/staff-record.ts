@@ -17,6 +17,11 @@ export interface StaffRecord extends StaffMember {
   readonly jobsToMove: readonly JobToMove[];
 }
 
+/** After a complete removal, the owner does not see the person any more. */
+export function isRemovalComplete({ isRemoved, jobsToMove }: StaffRecord): boolean {
+  return isRemoved && jobsToMove.length === 0;
+}
+
 /** The shop always keeps one owner who can sign in. */
 export function isLastOwner(
   member: StaffRecord,
@@ -33,4 +38,6 @@ export interface NewStaffMember {
   readonly pin: string;
   /** The phone makes this number. The server does the same request one time only. */
   readonly requestNumber: string;
+  /** Earlier tries of the same form with a different text. The phone does not know if they are saved. */
+  readonly earlierRequestNumbers: readonly string[];
 }

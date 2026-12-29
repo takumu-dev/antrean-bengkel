@@ -255,6 +255,20 @@ test("with a locked name and a locked address, the answer says when both are ope
   });
 });
 
+test("if the lock of the name ends after the lock of the address, the answer has its time", async () => {
+  for (let count = 0; count < 29; count += 1) await signIn(`name ${count.toString()}`, wrongPin);
+  await tryWrongPins("Agus", 4, { "CF-Connecting-IP": "192.0.2.2" });
+  setTime(minuteMs);
+  await signIn("Dewi", wrongPin);
+  setTime(2 * minuteMs);
+  await tryWrongPins("Agus", 1, { "CF-Connecting-IP": "192.0.2.2" });
+
+  expect(await (await signIn("Agus")).json()).toEqual({
+    error: "locked",
+    lockEnd: "2026-12-28T02:17:00.000Z",
+  });
+});
+
 test("the count of an internet address starts again after 15 minutes", async () => {
   for (let count = 0; count < 29; count += 1) await signIn(`name ${count.toString()}`, wrongPin);
   setTime(15 * minuteMs);

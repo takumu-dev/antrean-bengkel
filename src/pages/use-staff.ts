@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import type { StaffRecord } from "../shared/staff-record.ts";
+import { isRemovalComplete, type StaffRecord } from "../shared/staff-record.ts";
 import { fetchStaff } from "./api.ts";
 import { startRegularUpdates } from "./regular-updates.ts";
 import { updateIntervalMs } from "./use-queue.ts";
@@ -36,8 +36,7 @@ export function useStaff(): LiveStaff {
       firstUsefulRequestRef.current = newestRequestRef.current + 1;
       setStaff((old) => {
         const others = old?.filter(({ id }) => id !== person.id);
-        // The removal is complete, so the person is in no list any more.
-        if (person.isRemoved && person.jobsToMove.length === 0) return others;
+        if (isRemovalComplete(person)) return others;
         return others && [...others, person].sort((a, b) => a.id - b.id);
       });
       void update();

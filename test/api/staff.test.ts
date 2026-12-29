@@ -3,7 +3,6 @@ import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { StatusChange } from "../../src/shared/job.ts";
 import type { StaffRecord } from "../../src/shared/staff-record.ts";
-import type { StaffRole } from "../../src/shared/staff.ts";
 import worker from "../../src/worker/index.ts";
 import {
   fetchAs,
@@ -55,7 +54,7 @@ async function findRecord(staffId: number): Promise<StaffRecord | undefined> {
 /** The numbers of the jobs that the notice on the queue screen shows. */
 async function noticeOf(sender: StaffId): Promise<unknown> {
   const response = await fetchAs(sender, "/api/jobs");
-  return (await response.json<{ jobsToMove?: unknown }>()).jobsToMove;
+  return (await response.json<{ jobIdsToMove?: unknown }>()).jobIdsToMove;
 }
 
 function idsOf(items: readonly { readonly id: number }[] | undefined): readonly number[] {
@@ -175,6 +174,47 @@ test("the same request again adds no second person and gives the same answer", a
   expect(await listStaff()).toHaveLength(6);
 });
 
+test.each([{ roles: ["mechanic"] }, { name: "Seno" }, { pin: "739204" }])(
+  "after a lost answer, a changed form with %j gives the person of the earlier try",
+  async (data) => {
+    const earlier = crypto.randomUUID();
+    const { id } = await (
+      await add({ roles: ["owner"], requestNumber: earlier })
+    ).json<{
+      id: number;
+    }>();
+
+    const response = await add({ ...data, earlierRequestNumbers: [crypto.randomUUID(), earlier] });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: "earlier_try_saved",
+      person: { id, name: "Sari", roles: ["owner"] },
+    });
+    expect(await listStaff()).toHaveLength(6);
+    expect((await signIn("Sari", newPin)).status).toBe(200);
+  },
+);
+
+test("an earlier try that is not saved, or whose person is removed, has no effect", async () => {
+  const earlier = crypto.randomUUID();
+  const { id } = await (await add({ requestNumber: earlier })).json<{ id: number }>();
+  await remove(id);
+
+  const response = await add({ earlierRequestNumbers: [crypto.randomUUID(), earlier] });
+
+  expect(response.status).toBe(201);
+  expect((await listStaff()).filter(({ name }) => name === "Sari")).toHaveLength(1);
+});
+
+test("a refused new person does not open the lock of the person with that name", async () => {
+  for (let count = 0; count < 5; count += 1) await signIn("Agus", wrongPin);
+
+  expect((await add({ name: "Agus" })).status).toBe(409);
+
+  expect((await signIn("Agus")).status).toBe(429);
+});
+
 test.each([
   { name: "" },
   { name: "a".repeat(101) },
@@ -192,6 +232,7 @@ test.each([
   { pin: "123456" },
   { pin: "654321" },
   { requestNumber: "" },
+  { earlierRequestNumbers: ["1"] },
 ])("the server refuses a new person with %j", async (data) => {
   const response = await add(data);
 
@@ -503,17 +544,6 @@ test("a person who takes the job of a stopped mechanic over does not need the st
   await stop(joko);
 
   expect(idsOf((await findRecord(joko))?.jobsToMove)).toEqual([5]);
-});
-
-test("a new setup code gives a removed owner no access, but can add a person with that name", async () => {
-  const { id } = await addOwner();
-  await remove(id);
-  expect((await signIn("Tono", newPin)).status).toBe(401);
-
-  expect((await add({ name: "Tono", roles: ["front_desk"] satisfies StaffRole[] })).status).toBe(
-    201,
-  );
-  expect(await (await signIn("Tono", newPin)).json()).toMatchObject({ roles: ["front_desk"] });
 });
 
 test("the start of the local server gives a stopped or removed sample person no access", async () => {

@@ -200,7 +200,7 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
   const queue = (
     <Queue
       jobs={shop.jobs}
-      jobsToMove={
+      jobIdsToMove={
         isFrontDesk ? staff.flatMap(({ jobsToMove }) => jobsToMove.map(({ id }) => id)) : []
       }
       addAddress={isFrontDesk ? addressOf("add") : undefined}
@@ -349,6 +349,7 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
     case "add-staff":
       return (
         <AddStaff
+          memberAddress={(id) => addressOf("staff-member", id)}
           usedNames={shop.staff.filter(({ isRemoved }) => !isRemoved).map(({ name }) => name)}
           onAdd={({ name, roles }) => {
             changeShop((old) => {
@@ -357,7 +358,7 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
               return { ...old, staff: [...old.staff, person] };
             });
             window.location.replace(addressOf("staff"));
-            return "saved";
+            return { outcome: "saved" };
           }}
         />
       );
