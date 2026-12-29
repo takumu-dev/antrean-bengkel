@@ -4,13 +4,14 @@ import {
   isOpenState,
   type JobEvent,
   type JobWithHistory,
+  type MechanicChangeRequest,
   type NewJob,
   type QueueJob,
   type StaffJob,
   type StatusChangeRequest,
   type TakeNextRequest,
 } from "../shared/job.ts";
-import type { JobToMove, NewStaffMember, StaffRecord } from "../shared/staff-record.ts";
+import type { NewStaffMember, StaffRecord } from "../shared/staff-record.ts";
 import {
   isStaffRole,
   staffIdHeader,
@@ -40,6 +41,8 @@ export interface QueueAnswer {
   readonly jobs: readonly QueueJob[];
   /** The numbers of the jobs that need another mechanic. Only the front desk gets them. */
   readonly jobIdsToMove: readonly number[];
+  /** The mechanics who can get a job. Only the front desk gets them. */
+  readonly mechanics: readonly StaffName[];
 }
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
@@ -47,8 +50,10 @@ export async function fetchQueue(): Promise<QueueAnswer | undefined> {
   const answer = await send("/api/jobs");
   const jobs = readJobs(answer?.body);
   const ids = readProperty(answer?.body, "jobIdsToMove") ?? [];
-  return jobs !== undefined && Array.isArray(ids) && ids.every((id) => typeof id === "number")
-    ? { jobs, jobIdsToMove: ids }
+  const mechanics = readProperty(answer?.body, "mechanics") ?? [];
+  if (jobs === undefined || !Array.isArray(ids) || !Array.isArray(mechanics)) return undefined;
+  return ids.every((id) => typeof id === "number") && mechanics.every(isStaffName)
+    ? { jobs, jobIdsToMove: ids, mechanics }
     : undefined;
 }
 
@@ -111,7 +116,7 @@ export type SaveResult =
       readonly outcome: "saved" | "plate_has_open_job" | "earlier_try_saved";
       readonly job: QueueJob;
     }
-  | { readonly outcome: "not_saved" };
+  | { readonly outcome: "mechanic_unavailable" | "not_saved" };
 
 /** The job is saved only if the server says so. */
 export async function saveNewJob(input: NewJob, staffId: number): Promise<SaveResult> {
@@ -119,9 +124,11 @@ export async function saveNewJob(input: NewJob, staffId: number): Promise<SaveRe
   if (answer?.status === 201 && isQueueJob(answer.body)) {
     return { outcome: "saved", job: answer.body };
   }
+  const error = readProperty(answer?.body, "error");
+  if (error === "mechanic_unavailable") return { outcome: error };
   const openJob = readProperty(answer?.body, "job");
   if (answer?.status === 409 && isQueueJob(openJob)) {
-    const isOfEarlierTry = readProperty(answer.body, "error") === "earlier_try_saved";
+    const isOfEarlierTry = error === "earlier_try_saved";
     return { outcome: isOfEarlierTry ? "earlier_try_saved" : "plate_has_open_job", job: openJob };
   }
   return { outcome: "not_saved" };
@@ -179,6 +186,31 @@ export async function changeStatus(
     if (error === "job_changed" && newJob !== undefined) return { outcome: error, job: newJob };
   }
   return { outcome: "not_saved" };
+}
+
+export type ChangeMechanicResult =
+  /** "job_changed": another person changed the job first, and this is the new data. */
+  | { readonly outcome: "changed" | "job_changed"; readonly job: JobWithHistory }
+  /** "not_permitted": the mechanic of a job in repair has access again. */
+  | { readonly outcome: "mechanic_unavailable" | "not_permitted" | "not_saved" };
+
+/** The mechanic is changed only if the server says so. */
+export async function changeMechanic(
+  jobId: number,
+  input: MechanicChangeRequest,
+  staffId: number,
+): Promise<ChangeMechanicResult> {
+  const answer = await sendChange(`/api/jobs/${jobId.toString()}/mechanic`, input, staffId);
+  if (answer?.status === 200) {
+    const job = readJob(answer.body);
+    if (job !== undefined) return { outcome: "changed", job };
+  }
+  const error = readProperty(answer?.body, "error");
+  if (error === "mechanic_unavailable" || error === "not_permitted") return { outcome: error };
+  const newJob = readJob(readProperty(answer?.body, "job"));
+  return error === "job_changed" && newJob !== undefined
+    ? { outcome: error, job: newJob }
+    : { outcome: "not_saved" };
 }
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
@@ -245,6 +277,7 @@ function sendChange(
     | NewJob
     | TakeNextRequest
     | StatusChangeRequest
+    | MechanicChangeRequest
     | NewStaffMember
     | Pick<NewStaffMember, "pin">
     | Record<string, never>,
@@ -302,7 +335,9 @@ function isJobWithHistory(value: unknown): value is JobWithHistory {
 }
 
 function isJobEvent(value: unknown): value is JobEvent {
+  const mechanicName = readProperty(value, "mechanicName");
   return (
+    (typeof mechanicName === "string" || mechanicName === null) &&
     typeof readProperty(value, "time") === "string" &&
     typeof readProperty(value, "staffName") === "string" &&
     isHistoryChange(readProperty(value, "change"))
@@ -314,10 +349,6 @@ export function isQueueJob(value: unknown): value is QueueJob {
 }
 
 function isStaffJob(value: unknown): value is StaffJob {
-  return isJobToMove(value) && typeof readProperty(value, "version") === "number";
-}
-
-function isJobToMove(value: unknown): value is JobToMove {
   const customerName = readProperty(value, "customerName");
   return (
     typeof readProperty(value, "id") === "number" &&
@@ -326,7 +357,8 @@ function isJobToMove(value: unknown): value is JobToMove {
     typeof readProperty(value, "problem") === "string" &&
     isJobState(readProperty(value, "status")) &&
     isStaffNameOrNull(readProperty(value, "namedMechanic")) &&
-    isStaffNameOrNull(readProperty(value, "repairMechanic"))
+    isStaffNameOrNull(readProperty(value, "repairMechanic")) &&
+    typeof readProperty(value, "version") === "number"
   );
 }
 
@@ -352,6 +384,6 @@ export function isStaffRecord(value: unknown): value is StaffRecord {
     typeof readProperty(value, "accessStopped") === "boolean" &&
     typeof readProperty(value, "isRemoved") === "boolean" &&
     Array.isArray(jobsToMove) &&
-    jobsToMove.every(isJobToMove)
+    jobsToMove.every(isStaffJob)
   );
 }

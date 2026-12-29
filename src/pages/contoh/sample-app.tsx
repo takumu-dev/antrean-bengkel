@@ -35,6 +35,7 @@ import {
 import { sampleNow, samplePerson } from "./sample-data.ts";
 import {
   addJob,
+  changeMechanic,
   changeStaffMember,
   changeStatus,
   correctJob,
@@ -196,13 +197,27 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
     changeShop((old) => makeChange(old, jobId, newChange, person.name));
     return [];
   }
+  /** Returns the shop after this change. */
+  function move(jobId: number, mechanicId: number | null): SampleShop {
+    const mechanic = mechanics.find(({ id }) => id === mechanicId) ?? null;
+    const next = changeMechanic(shop, jobId, mechanic, person.name);
+    changeShop((old) => changeMechanic(old, jobId, mechanic, person.name));
+    return next;
+  }
+  /** After a complete removal, the page has nothing to show about this person. */
+  function leaveAfterRemoval(next: SampleShop, staffId: number): void {
+    if (!staffRecordsOf(next).some(({ id }) => id === staffId)) {
+      window.location.replace(addressOf("staff"));
+    }
+  }
+  const jobIdsToMove = isFrontDesk
+    ? staff.flatMap(({ jobsToMove }) => jobsToMove.map(({ id }) => id))
+    : [];
   // An address with an unknown number, for example after a reload, shows the queue.
   const queue = (
     <Queue
       jobs={shop.jobs}
-      jobIdsToMove={
-        isFrontDesk ? staff.flatMap(({ jobsToMove }) => jobsToMove.map(({ id }) => id)) : []
-      }
+      jobIdsToMove={jobIdsToMove}
       addAddress={isFrontDesk ? addressOf("add") : undefined}
       jobAddress={jobAddress}
     />
@@ -266,6 +281,17 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
           jobs={shop.jobs}
           changes={permittedChanges(job, { id: person.id, isFrontDesk })}
           onChangeStatus={(newChange, acceptsOneMore) => change(job.id, newChange, acceptsOneMore)}
+          move={
+            isFrontDesk && (job.status === "waiting" || jobIdsToMove.includes(job.id))
+              ? {
+                  mechanics,
+                  onMove: (mechanicId) => {
+                    move(job.id, mechanicId);
+                    return true;
+                  },
+                }
+              : undefined
+          }
           frontDesk={
             isFrontDesk
               ? {
@@ -370,6 +396,7 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
           isLastOwner={isLastOwner(member, staff)}
           isSelf={member.id === person.id}
           jobAddress={jobAddress}
+          mechanics={mechanics}
           onNewPin={() => {
             changeShop((old) => changeStaffMember(old, member.id, { accessStopped: false }));
             return true;
@@ -380,12 +407,12 @@ function StaffArea(props: StaffAreaProps): JSX.Element {
           }}
           onRemove={() => {
             const removed = { accessStopped: true, isRemoved: true };
-            const next = changeStaffMember(shop, member.id, removed);
             changeShop((old) => changeStaffMember(old, member.id, removed));
-            // The page shows the jobs that still need this person.
-            if (!staffRecordsOf(next).some(({ id }) => id === member.id)) {
-              window.location.replace(addressOf("staff"));
-            }
+            leaveAfterRemoval(changeStaffMember(shop, member.id, removed), member.id);
+            return true;
+          }}
+          onMoveJob={(movedJob, mechanicId) => {
+            leaveAfterRemoval(move(movedJob.id, mechanicId), member.id);
             return true;
           }}
         />

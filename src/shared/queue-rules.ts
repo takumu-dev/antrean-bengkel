@@ -55,19 +55,28 @@ export function jobsToTake<Job extends Place>(
 }
 
 /**
+ * The mechanic whom the job needs in this status. The queue rule uses the named mechanic, and the
+ * report uses the repair mechanic. After the repair, nobody can change the mechanic any more.
+ */
+export function neededMechanic(status: JobState): "namedMechanic" | "repairMechanic" | undefined {
+  switch (status) {
+    case "waiting":
+      return "namedMechanic";
+    case "in_repair":
+    case "waiting_for_parts":
+      return "repairMechanic";
+    case "ready":
+    case "collected":
+    case "cancelled":
+      return undefined;
+  }
+}
+
+/**
  * Section 6.2 of the specification: a job that another mechanic must get if this mechanic has no
  * access any more. A ready job keeps its mechanic, because the repair is done.
  */
 export function needsMechanic(job: Place & Work, mechanicId: number): boolean {
-  switch (job.status) {
-    case "waiting":
-      return job.namedMechanic?.id === mechanicId;
-    case "in_repair":
-    case "waiting_for_parts":
-      return job.repairMechanic?.id === mechanicId;
-    case "ready":
-    case "collected":
-    case "cancelled":
-      return false;
-  }
+  const needed = neededMechanic(job.status);
+  return needed !== undefined && job[needed]?.id === mechanicId;
 }

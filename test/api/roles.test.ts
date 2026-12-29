@@ -96,6 +96,12 @@ const actions: readonly Action[] = [
     run: async (staffId) => change(staffId, "collected", await prepareJob("ready")),
   },
   {
+    name: "give a job to a named mechanic",
+    permitted: deskRoles,
+    mechanicAtFrontDesk: true,
+    run: (staffId) => post(staffId, "/api/jobs/1/mechanic", { version: 1, mechanicId: mechanic }),
+  },
+  {
     name: "see the staff",
     permitted: ["owner"],
     mechanicAtFrontDesk: false,

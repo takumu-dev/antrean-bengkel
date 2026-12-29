@@ -5,6 +5,10 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { isQueueJob, isStaffRecord, readJob } from "../../src/pages/api.ts";
+import type { QueueJob } from "../../src/shared/job.ts";
+import type { StaffRecord } from "../../src/shared/staff-record.ts";
+import type { StaffRole } from "../../src/shared/staff.ts";
 
 /** The people of the sample data. They all have the same PIN. */
 export type Name = "Wulan" | "Dewi" | "Agus" | "Joko" | "Rian";
@@ -39,10 +43,81 @@ export async function newPhone(name: string, origin = readOrigin()): Promise<API
   return phone;
 }
 
-/** `phoneOfDewi` can read each job, and it can make each change of the front desk. */
-export const test = base.extend<{ readonly phoneOfDewi: APIRequestContext }>({
+// All tests use one database. Each test has its own people, so that the sample people keep their
+// access for the other tests.
+export function newName(): string {
+  return `Orang ${crypto.randomUUID().slice(0, 8)}`;
+}
+
+export async function addPerson(
+  phone: APIRequestContext,
+  roles: readonly StaffRole[] = ["mechanic"],
+): Promise<StaffRecord> {
+  const response = await phone.post("/api/staff", {
+    data: { name: newName(), roles, pin: samplePin, requestNumber: crypto.randomUUID() },
+  });
+  expect(response.status()).toBe(201);
+  const person: unknown = await response.json();
+  if (!isStaffRecord(person)) throw new Error("The answer is not a staff member");
+  return person;
+}
+
+export async function addJob(
+  phone: APIRequestContext,
+  plate: string,
+  namedMechanic: StaffRecord | null = null,
+): Promise<QueueJob> {
+  const response = await phone.post("/api/jobs", {
+    data: {
+      plate,
+      customerName: "Bu Tuti",
+      problem: "Ganti oli",
+      namedMechanicId: namedMechanic?.id ?? null,
+      acceptsSecondJob: true,
+      requestNumber: crypto.randomUUID(),
+    },
+  });
+  expect(response.status()).toBe(201);
+  const job: unknown = await response.json();
+  if (!isQueueJob(job)) throw new Error("The answer is not a motorcycle");
+  return job;
+}
+
+/** Takes the oldest waiting job. */
+export async function takeJob(phone: APIRequestContext): Promise<QueueJob> {
+  const response = await phone.post("/api/jobs/take-next", {
+    data: { requestNumber: crypto.randomUUID(), acceptsOneMore: true },
+  });
+  expect(response.status()).toBe(200);
+  const job: unknown = await response.json();
+  if (!isQueueJob(job)) throw new Error("The answer is not a motorcycle");
+  return job;
+}
+
+export async function makeReady(phone: APIRequestContext, jobId: number): Promise<void> {
+  const address = `/api/jobs/${jobId.toString()}`;
+  const version = readJob(await (await phone.get(address)).json())?.version;
+  const response = await phone.post(`${address}/changes`, {
+    data: { requestNumber: crypto.randomUUID(), change: "ready", version },
+  });
+  expect(response.status()).toBe(200);
+}
+
+/**
+ * `phoneOfDewi` can read each job, and it can make each change of the front desk. `phoneOfWulan` can
+ * make each change of the staff.
+ */
+export const test = base.extend<{
+  readonly phoneOfDewi: APIRequestContext;
+  readonly phoneOfWulan: APIRequestContext;
+}>({
   phoneOfDewi: async ({ baseURL }, use) => {
     const phone = await newPhone("Dewi", baseURL);
+    await use(phone);
+    await phone.dispose();
+  },
+  phoneOfWulan: async ({ baseURL }, use) => {
+    const phone = await newPhone("Wulan", baseURL);
     await use(phone);
     await phone.dispose();
   },

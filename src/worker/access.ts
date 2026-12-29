@@ -30,6 +30,10 @@ export interface StaffRow {
   readonly roles: string;
 }
 
+/** A person without access cannot take a job, so only these mechanics can get one. */
+export const availableMechanics = `SELECT id, name FROM staff WHERE pin_hash IS NOT NULL
+  AND EXISTS (SELECT 1 FROM json_each(roles) WHERE value = 'mechanic')`;
+
 /** What the server knows about the phone that sends a request. */
 export interface Phone {
   /** `undefined` if the phone has no cookie. */

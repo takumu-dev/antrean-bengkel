@@ -5,8 +5,16 @@ import {
   type NewStaffMember,
   type StaffRecord,
 } from "../shared/staff-record.ts";
-import { normalizeName } from "../shared/staff.ts";
-import { findSender, hashPin, keyOfName, readRow, type Phone, type StaffRow } from "./access.ts";
+import { normalizeName, type StaffName } from "../shared/staff.ts";
+import {
+  availableMechanics,
+  findSender,
+  hashPin,
+  keyOfName,
+  readRow,
+  type Phone,
+  type StaffRow,
+} from "./access.ts";
 import { hash, randomHex } from "./hash.ts";
 import { listOpenJobs } from "./jobs.ts";
 
@@ -48,6 +56,12 @@ export async function findJobsToMove(
     .prepare("SELECT id FROM staff WHERE pin_hash IS NULL")
     .all<{ readonly id: number }>();
   return jobs.filter((job) => results.some(({ id }) => needsMechanic(job, id)));
+}
+
+/** The mechanics who can get a job. */
+export async function listMechanics(db: D1Database): Promise<readonly StaffName[]> {
+  const { results } = await db.prepare(`${availableMechanics} ORDER BY id`).all<StaffName>();
+  return results;
 }
 
 export type AddStaffResult =

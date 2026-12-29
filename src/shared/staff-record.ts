@@ -1,9 +1,6 @@
 import type { StaffJob } from "./job.ts";
 import { isOwner, type StaffMember, type StaffRole } from "./staff.ts";
 
-/** A job that still needs a mechanic who has no access any more. */
-export type JobToMove = Omit<StaffJob, "version">;
-
 /** What the owner sees of a person. */
 export interface StaffRecord extends StaffMember {
   /** The person has no PIN and no sign-in. */
@@ -11,10 +8,10 @@ export interface StaffRecord extends StaffMember {
   /** The name is not in the lists of active staff any more. */
   readonly isRemoved: boolean;
   /**
-   * In queue order. It is empty for a person who has access. A removal is complete when no job is
-   * left.
+   * The jobs that still need this person, who has no access any more. In queue order. It is empty for
+   * a person who has access. A removal is complete when no job is left.
    */
-  readonly jobsToMove: readonly JobToMove[];
+  readonly jobsToMove: readonly StaffJob[];
 }
 
 /** After a complete removal, the owner does not see the person any more. */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { isOpenState, type QueueJob, type StaffJob } from "../shared/job.ts";
+import type { StaffName } from "../shared/staff.ts";
 import { fetchQueue } from "./api.ts";
 import { startRegularUpdates } from "./regular-updates.ts";
 
@@ -13,6 +14,8 @@ interface QueueData {
   readonly jobs: readonly StaffJob[];
   /** The numbers of the jobs that need another mechanic. */
   readonly jobIdsToMove: readonly number[];
+  /** The mechanics who can get a job. */
+  readonly mechanics: readonly StaffName[];
   readonly updateTime: Date;
 }
 
@@ -21,7 +24,7 @@ export interface LiveQueue {
   readonly data: QueueData | undefined;
   readonly isConnectionLost: boolean;
   /** Shows a saved job immediately, and not only after the next update. */
-  readonly showSavedJob: (job: StaffJob) => void;
+  readonly showSavedJob: (job: StaffJob, hasNewMechanic?: boolean) => void;
   /** Shows the list that came with a different answer of the server. */
   readonly showJobs: (jobs: readonly QueueJob[]) => void;
   /** Asks for the list before the next regular update. */
@@ -48,8 +51,8 @@ export function useQueue(): LiveQueue {
     firstUsefulRequestRef.current = request;
     setFailures(0);
     setData((old) => ({
+      ...answer,
       jobs: addClosedJobs(answer.jobs, old),
-      jobIdsToMove: answer.jobIdsToMove,
       updateTime: new Date(),
     }));
   }, []);
@@ -57,7 +60,7 @@ export function useQueue(): LiveQueue {
   useEffect(() => startRegularUpdates(() => void update(), updateIntervalMs), [update]);
 
   const showSavedJob = useCallback(
-    (job: StaffJob) => {
+    (job: StaffJob, hasNewMechanic = false) => {
       firstUsefulRequestRef.current = newestRequestRef.current + 1;
       setData((old) => {
         if (old === undefined) return undefined;
@@ -65,7 +68,12 @@ export function useQueue(): LiveQueue {
         const oldJob = old.jobs.find(({ id }) => id === job.id);
         // The answer to a request that comes again is older than a change after the first try.
         const newestJob = oldJob !== undefined && oldJob.version > job.version ? oldJob : job;
-        return { ...old, jobs: [...others, newestJob].sort((a, b) => a.id - b.id) };
+        return {
+          ...old,
+          jobs: [...others, newestJob].sort((a, b) => a.id - b.id),
+          // The server gives a job only to a mechanic who has access.
+          jobIdsToMove: old.jobIdsToMove.filter((id) => id !== job.id || !hasNewMechanic),
+        };
       });
       void update();
     },
@@ -77,8 +85,9 @@ export function useQueue(): LiveQueue {
     setFailures(0);
     setData((old) => ({
       jobs: addClosedJobs(jobs, old),
-      // Only the regular update brings these numbers.
+      // Only the regular update brings these two lists.
       jobIdsToMove: old?.jobIdsToMove ?? [],
+      mechanics: old?.mechanics ?? [],
       updateTime: new Date(),
     }));
   }, []);

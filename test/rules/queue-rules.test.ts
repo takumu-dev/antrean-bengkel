@@ -95,6 +95,24 @@ describe("in 500 random queues", () => {
     expect(smaller).toBeGreaterThan(500);
   });
 
+  test("a new name for one job changes no earlier job, and each later job by one or not at all", () => {
+    let changes = 0;
+    forEachQueue((jobs, random) => {
+      const renamed = jobs[random(jobs.length + 1)];
+      const id = pick(random, [...mechanicIds, null]);
+      const namedMechanic = id === null ? null : { id };
+      const newJobs = jobs.map((job) => (job === renamed ? { ...job, namedMechanic } : job));
+      for (const job of jobs) {
+        if (renamed === undefined || job === renamed) continue;
+        const before = numberInFront(job, jobs) ?? 0;
+        const after = numberInFront(job, newJobs) ?? 0;
+        expect(Math.abs(after - before)).toBeLessThanOrEqual(job.id > renamed.id ? 1 : 0);
+        if (after !== before) changes += 1;
+      }
+    });
+    expect(changes).toBeGreaterThan(50);
+  });
+
   test("only waiting jobs have a number in front", () => {
     forEachQueue((jobs) => {
       for (const job of jobs) {

@@ -1,5 +1,6 @@
 import type { JSX } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
+import type { StaffJob } from "../../shared/job.ts";
 import type { NewStaffMember, StaffRecord } from "../../shared/staff-record.ts";
 import {
   isStaffRole,
@@ -11,6 +12,7 @@ import {
 import { ignoreTaps } from "../ignore-taps.ts";
 import { text } from "../text.ts";
 import { JobsToMove } from "./jobs-to-move.tsx";
+import { MoveJob, type MoveJobTo } from "./move-job.tsx";
 import {
   Field,
   NewPinField,
@@ -116,11 +118,14 @@ interface StaffDetailProps {
   /** The owner looks at their own page. */
   readonly isSelf: boolean;
   readonly jobAddress: (jobId: number) => string;
+  /** The mechanics who can get a job. Until the page has this list, nobody can move a job. */
+  readonly mechanics: readonly StaffName[] | undefined;
   /** The page saves a change. */
   readonly isSaving?: boolean;
   readonly onNewPin: (pin: string) => Saved;
   readonly onStopAccess: () => Saved;
   readonly onRemove: () => Saved;
+  readonly onMoveJob: (job: StaffJob, ...to: Parameters<MoveJobTo>) => ReturnType<MoveJobTo>;
 }
 
 type StaffChange = "new_pin" | "stop" | "remove";
@@ -131,8 +136,8 @@ interface LastSave {
 }
 
 export function StaffDetail(props: StaffDetailProps): JSX.Element {
-  const { member, isLastOwner, isSelf, jobAddress, isSaving = false } = props;
-  const { accessStopped, isRemoved } = member;
+  const { member, isLastOwner, isSelf, jobAddress, mechanics, isSaving = false } = props;
+  const { accessStopped, isRemoved, jobsToMove } = member;
   const [step, setStep] = useState<"none" | "pin_changed" | StaffChange>("none");
   const [lastSave, setLastSave] = useState<LastSave>();
   const permitted = {
@@ -141,8 +146,9 @@ export function StaffDetail(props: StaffDetailProps): JSX.Element {
     remove: !isRemoved && !isLastOwner,
   };
 
-  // The page opens, or a change by this or a different owner puts other buttons below the finger.
-  useLayoutEffect(ignoreTaps, [accessStopped, isRemoved, isLastOwner]);
+  // The page opens, or a change by this or a different person puts other buttons below the finger.
+  const jobIds = jobsToMove.map(({ id }) => id).join();
+  useLayoutEffect(ignoreTaps, [accessStopped, isRemoved, isLastOwner, jobIds]);
 
   function close(): void {
     setStep("none");
@@ -223,10 +229,21 @@ export function StaffDetail(props: StaffDetailProps): JSX.Element {
           {lastSave.change === "new_pin" ? text.staff.pinPossiblySaved : text.notSaved}
         </p>
       )}
-      {member.jobsToMove.length > 0 && (
+      {jobsToMove.length > 0 && (
         <>
           <h2>{text.staff.jobsToMove}</h2>
-          <JobsToMove jobs={member.jobsToMove} jobAddress={jobAddress} />
+          <JobsToMove jobs={jobsToMove} jobAddress={jobAddress}>
+            {(job) =>
+              mechanics !== undefined && (
+                <MoveJob
+                  job={job}
+                  mechanics={mechanics}
+                  isSaving={isSaving}
+                  onMove={(mechanicId) => props.onMoveJob(job, mechanicId)}
+                />
+              )
+            }
+          </JobsToMove>
         </>
       )}
 

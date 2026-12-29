@@ -314,8 +314,8 @@ function waiting(id: number, plate: string): QueueJob {
 }
 
 const history: readonly JobEvent[] = [
-  { change: "added", staffName: "Dewi", time: "2026-12-16T05:10:00.000Z" },
-  { change: "in_repair", staffName: "Joko", time: "2026-12-16T06:10:00.000Z" },
+  { change: "added", staffName: "Dewi", time: "2026-12-16T05:10:00.000Z", mechanicName: null },
+  { change: "in_repair", staffName: "Joko", time: "2026-12-16T06:10:00.000Z", mechanicName: null },
 ];
 
 function changed(job: StaffJob, status: JobState): JobWithHistory {
