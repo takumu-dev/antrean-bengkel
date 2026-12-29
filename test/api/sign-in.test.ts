@@ -96,7 +96,11 @@ test.each([
   ["POST", "/api/jobs/take-next"],
   ["GET", "/api/session"],
   ["POST", "/api/sign-out"],
-  ["GET", "/api/sample-staff"],
+  ["GET", "/api/staff"],
+  ["POST", "/api/staff"],
+  ["POST", "/api/staff/3/pin"],
+  ["POST", "/api/staff/3/stop"],
+  ["POST", "/api/staff/3/remove"],
   ["GET", "/api/unknown"],
   ["DELETE", "/api/jobs"],
 ])("the server refuses %s %s without a valid sign-in", async (method, address) => {
@@ -227,12 +231,42 @@ test("30 wrong tries in 15 minutes from one internet address lock this address",
 
   const locked = await signIn("Dewi");
   expect(locked.status).toBe(429);
-  expect(await locked.json()).toEqual({ error: "locked", lockEnd: "2026-12-28T02:16:00.000Z" });
+  // A new PIN does not help here, but a different network does.
+  expect(await locked.json()).toEqual({
+    error: "address_locked",
+    lockEnd: "2026-12-28T02:16:00.000Z",
+  });
   expect((await fetchWith(cookie)).status).toBe(200);
   expect((await signIn("Dewi", samplePin, { "CF-Connecting-IP": "192.0.2.2" })).status).toBe(200);
 
   setTime(16 * minuteMs);
   expect((await signIn("Dewi")).status).toBe(200);
+});
+
+test("with a locked name and a locked address, the answer says when both are open", async () => {
+  await tryWrongPins("Agus", 5);
+  setTime(minuteMs);
+  for (let count = 0; count < 25; count += 1) await signIn(`name ${count.toString()}`, wrongPin);
+
+  // A different network does not help for this name.
+  expect(await (await signIn("Agus")).json()).toEqual({
+    error: "locked",
+    lockEnd: "2026-12-28T02:16:00.000Z",
+  });
+});
+
+test("if the lock of the name ends after the lock of the address, the answer has its time", async () => {
+  for (let count = 0; count < 29; count += 1) await signIn(`name ${count.toString()}`, wrongPin);
+  await tryWrongPins("Agus", 4, { "CF-Connecting-IP": "192.0.2.2" });
+  setTime(minuteMs);
+  await signIn("Dewi", wrongPin);
+  setTime(2 * minuteMs);
+  await tryWrongPins("Agus", 1, { "CF-Connecting-IP": "192.0.2.2" });
+
+  expect(await (await signIn("Agus")).json()).toEqual({
+    error: "locked",
+    lockEnd: "2026-12-28T02:17:00.000Z",
+  });
 });
 
 test("the count of an internet address starts again after 15 minutes", async () => {

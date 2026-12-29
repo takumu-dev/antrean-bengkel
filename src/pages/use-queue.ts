@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { isOpenState, type QueueJob, type StaffJob } from "../shared/job.ts";
-import { fetchJobs } from "./api.ts";
+import { fetchQueue } from "./api.ts";
 import { startRegularUpdates } from "./regular-updates.ts";
 
 export const updateIntervalMs = 10_000;
@@ -11,6 +11,8 @@ export const failuresOfLostConnection = 2;
 interface QueueData {
   /** The open jobs, and the closed jobs that the page knows from other answers of the server. */
   readonly jobs: readonly StaffJob[];
+  /** The numbers of the jobs that need another mechanic. */
+  readonly jobIdsToMove: readonly number[];
   readonly updateTime: Date;
 }
 
@@ -22,6 +24,8 @@ export interface LiveQueue {
   readonly showSavedJob: (job: StaffJob) => void;
   /** Shows the list that came with a different answer of the server. */
   readonly showJobs: (jobs: readonly QueueJob[]) => void;
+  /** Asks for the list before the next regular update. */
+  readonly update: () => Promise<void>;
 }
 
 /** The open jobs from the server, with regular updates. */
@@ -35,15 +39,19 @@ export function useQueue(): LiveQueue {
   const update = useCallback(async () => {
     newestRequestRef.current += 1;
     const request = newestRequestRef.current;
-    const jobs = await fetchJobs();
+    const answer = await fetchQueue();
     if (request < firstUsefulRequestRef.current) return;
-    if (jobs === undefined) {
+    if (answer === undefined) {
       setFailures((count) => count + 1);
       return;
     }
     firstUsefulRequestRef.current = request;
     setFailures(0);
-    setData((old) => ({ jobs: addClosedJobs(jobs, old), updateTime: new Date() }));
+    setData((old) => ({
+      jobs: addClosedJobs(answer.jobs, old),
+      jobIdsToMove: answer.jobIdsToMove,
+      updateTime: new Date(),
+    }));
   }, []);
 
   useEffect(() => startRegularUpdates(() => void update(), updateIntervalMs), [update]);
@@ -67,10 +75,16 @@ export function useQueue(): LiveQueue {
   const showJobs = useCallback((jobs: readonly QueueJob[]) => {
     firstUsefulRequestRef.current = newestRequestRef.current + 1;
     setFailures(0);
-    setData((old) => ({ jobs: addClosedJobs(jobs, old), updateTime: new Date() }));
+    setData((old) => ({
+      jobs: addClosedJobs(jobs, old),
+      // Only the regular update brings these numbers.
+      jobIdsToMove: old?.jobIdsToMove ?? [],
+      updateTime: new Date(),
+    }));
   }, []);
 
-  return { data, isConnectionLost: failures >= failuresOfLostConnection, showSavedJob, showJobs };
+  const isConnectionLost = failures >= failuresOfLostConnection;
+  return { data, isConnectionLost, showSavedJob, showJobs, update };
 }
 
 /** The list of the server has only open jobs, but "Pekerjaan saya" still shows a closed one. */

@@ -24,7 +24,7 @@ const limitOfName: Limit = { tries: 5, periodMs: dayMs };
 /** All devices of the shop have the same internet address, so this limit is higher. */
 const limitOfAddress: Limit = { tries: 30, periodMs: 15 * minuteMs };
 
-interface StaffRow {
+export interface StaffRow {
   readonly id: number;
   readonly name: string;
   readonly roles: string;
@@ -65,11 +65,16 @@ export type SignInResult =
   | SignedIn
   /** The answer must not say which one is wrong. */
   | { readonly outcome: "wrong_name_or_pin" }
-  | { readonly outcome: "locked"; readonly lockEnd: string };
+  | {
+      /** A lock of the internet address only does not stop a sign-in through a different network. */
+      readonly outcome: "locked" | "address_locked";
+      readonly lockEnd: string;
+    };
 
 /** The columns of the person are `null` if nobody has this name. */
 interface TryRow {
-  readonly lockEnd: string | null;
+  readonly nameLockEnd: string | null;
+  readonly addressLockEnd: string | null;
   readonly id: number | null;
   readonly name: string;
   readonly roles: string;
@@ -99,9 +104,10 @@ export async function signIn(
     db
       .prepare(
         `SELECT id, name, roles, pin_hash AS pinHash, pin_salt AS pinSalt,
-           (SELECT max(lock_end) FROM sign_in_failure WHERE key IN (?1, ?2) AND lock_end > ?3)
-             AS lockEnd
-         FROM (SELECT 1) LEFT JOIN staff ON name = ?4 COLLATE NOCASE`,
+           (SELECT lock_end FROM sign_in_failure WHERE key = ?1 AND lock_end > ?3) AS nameLockEnd,
+           (SELECT lock_end FROM sign_in_failure WHERE key = ?2 AND lock_end > ?3)
+             AS addressLockEnd
+         FROM (SELECT 1) LEFT JOIN staff ON name = ?4 COLLATE NOCASE AND removed_time IS NULL`,
       )
       .bind(nameKey, addressKey, now.toISOString(), name),
   ]);
@@ -123,9 +129,15 @@ export async function signIn(
     ]);
     if (token !== undefined) return { outcome: "signed_in", person, token };
   }
-  return row.lockEnd === null
+  const { nameLockEnd, addressLockEnd } = row;
+  if (nameLockEnd !== null) {
+    // The later one, because both must be open.
+    const isLater = addressLockEnd !== null && addressLockEnd > nameLockEnd;
+    return { outcome: "locked", lockEnd: isLater ? addressLockEnd : nameLockEnd };
+  }
+  return addressLockEnd === null
     ? { outcome: "wrong_name_or_pin" }
-    : { outcome: "locked", lockEnd: row.lockEnd };
+    : { outcome: "address_locked", lockEnd: addressLockEnd };
 }
 
 export type SetupResult = SignedIn | { readonly outcome: "wrong_code" | "name_taken" };
@@ -147,7 +159,7 @@ export async function setUpOwner(
     db
       .prepare(
         `UPDATE setup_code SET used_time = ?2 WHERE ${codeWorks} AND NOT EXISTS (
-           SELECT 1 FROM staff WHERE name = ?3 COLLATE NOCASE
+           SELECT 1 FROM staff WHERE name = ?3 COLLATE NOCASE AND removed_time IS NULL
              AND NOT EXISTS (SELECT 1 FROM json_each(roles) WHERE value = 'owner'))`,
       )
       .bind(codeHash, now.toISOString(), name),
@@ -155,7 +167,7 @@ export async function setUpOwner(
       .prepare(
         `INSERT INTO staff (name, roles, pin_hash, pin_salt) SELECT ?, '["owner"]', ?, ?
          WHERE changes() = 1
-         ON CONFLICT (name COLLATE NOCASE)
+         ON CONFLICT (name COLLATE NOCASE) WHERE removed_time IS NULL
            DO UPDATE SET pin_hash = excluded.pin_hash, pin_salt = excluded.pin_salt
          RETURNING id, name, roles`,
       )
@@ -164,7 +176,8 @@ export async function setUpOwner(
     db
       .prepare(
         `DELETE FROM session WHERE changes() = 1
-           AND staff_id = (SELECT id FROM staff WHERE name = ? COLLATE NOCASE)`,
+           AND staff_id = (
+             SELECT id FROM staff WHERE name = ? COLLATE NOCASE AND removed_time IS NULL)`,
       )
       .bind(name),
     db.prepare(`SELECT 1 FROM setup_code WHERE ${codeWorks}`).bind(codeHash, now.toISOString()),
@@ -252,11 +265,11 @@ function countTry(
     );
 }
 
-function keyOfName(secret: string, name: string): Promise<string> {
+export function keyOfName(secret: string, name: string): Promise<string> {
   return keyedHash(secret, `name:${name.toLowerCase()}`);
 }
 
-function hashPin(secret: string, pin: string, salt: string): Promise<string> {
+export function hashPin(secret: string, pin: string, salt: string): Promise<string> {
   return keyedHash(secret, `pin:${salt}:${pin}`);
 }
 
@@ -283,7 +296,7 @@ function networkOf(internetAddress: string): string {
     .join(":");
 }
 
-function readRow({ id, name, roles }: StaffRow): StaffMember {
+export function readRow({ id, name, roles }: StaffRow): StaffMember {
   const values: unknown = JSON.parse(roles);
   return { id, name, roles: Array.isArray(values) ? values.filter(isStaffRole) : [] };
 }

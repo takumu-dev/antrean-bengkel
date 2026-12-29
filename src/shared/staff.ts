@@ -16,9 +16,13 @@ export function isStaffRole(value: unknown): value is StaffRole {
   return staffRoles.some((role) => role === value);
 }
 
+export function isOwner({ roles }: Pick<StaffMember, "roles">): boolean {
+  return roles.includes("owner");
+}
+
 /** The owner can do all that the front desk can do. */
 export function isFrontDesk({ roles }: StaffMember): boolean {
-  return roles.includes("front_desk") || roles.includes("owner");
+  return roles.includes("front_desk") || isOwner({ roles });
 }
 
 export function canTakeJobs({ roles }: StaffMember): boolean {

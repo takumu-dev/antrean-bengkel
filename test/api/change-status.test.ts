@@ -454,8 +454,11 @@ test("jobs of an older database get the version that their history gives", async
     "INSERT INTO job_event (id, job_id, staff_id, time, change, request_number) VALUES (1, 1, 2, '2026-12-16T05:10:00.000Z', 'added', 'sample-1'), (7, 1, 3, '2026-12-16T07:10:00.000Z', 'in_repair', 'sample-7')",
   );
 
-  // The sample data gives a PIN to the people of the older database, and adds the other jobs.
+  // The sample data adds the other people and jobs.
   await prepareShop();
+  await env.DB.exec(
+    "UPDATE staff SET (pin_hash, pin_salt) = (SELECT pin_hash, pin_salt FROM staff WHERE id = 4) WHERE pin_hash IS NULL",
+  );
 
   expect((await fetchOpenJobs()).map(({ version }) => version)).toEqual([2, 1, 1, 1, 1, 1]);
   const job = await (await fetchJob(1)).json();

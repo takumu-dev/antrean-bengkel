@@ -1,8 +1,8 @@
 import type { JobState } from "../../shared/job.ts";
+import type { StaffRecord } from "../../shared/staff-record.ts";
 import type { StaffName, StaffRole } from "../../shared/staff.ts";
 import type { Job, JobEvent } from "../screens/job.ts";
 import type { DayReport } from "../screens/report.tsx";
-import type { StaffMember } from "../screens/staff-member.ts";
 import { text } from "../text.ts";
 
 /** The sample shop always has the same day, so that its numbers and times agree. */
@@ -24,12 +24,17 @@ export const samplePerson = {
 /** The waiting job that the sample customer sees. */
 export const sampleCustomerJobId = 891;
 
-export const sampleStaff: readonly StaffMember[] = [
-  { ...wulan, roles: ["owner"], accessStopped: false },
-  { ...dewi, roles: ["front_desk"], accessStopped: false },
-  { ...agus, roles: ["mechanic"], accessStopped: false },
-  { ...joko, roles: ["mechanic"], accessStopped: false },
-  { ...rian, roles: ["mechanic", "front_desk"], accessStopped: false },
+/** The shop finds the jobs of a person without access itself. */
+export type SampleStaffMember = Omit<StaffRecord, "jobsToMove">;
+
+const hasAccess = { accessStopped: false, isRemoved: false } as const;
+
+export const sampleStaff: readonly SampleStaffMember[] = [
+  { ...wulan, roles: ["owner"], ...hasAccess },
+  { ...dewi, roles: ["front_desk"], ...hasAccess },
+  { ...agus, roles: ["mechanic"], ...hasAccess },
+  { ...joko, roles: ["mechanic"], ...hasAccess },
+  { ...rian, roles: ["mechanic", "front_desk"], ...hasAccess },
 ];
 
 /** The days before the sample day. The report of the sample day comes from the jobs. */

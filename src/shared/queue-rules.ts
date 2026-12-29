@@ -53,3 +53,21 @@ export function jobsToTake<Job extends Place>(
     )
     .sort((first, second) => first.id - second.id);
 }
+
+/**
+ * Section 6.2 of the specification: a job that another mechanic must get if this mechanic has no
+ * access any more. A ready job keeps its mechanic, because the repair is done.
+ */
+export function needsMechanic(job: Place & Work, mechanicId: number): boolean {
+  switch (job.status) {
+    case "waiting":
+      return job.namedMechanic?.id === mechanicId;
+    case "in_repair":
+    case "waiting_for_parts":
+      return job.repairMechanic?.id === mechanicId;
+    case "ready":
+    case "collected":
+    case "cancelled":
+      return false;
+  }
+}

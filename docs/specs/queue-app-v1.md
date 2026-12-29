@@ -195,16 +195,21 @@ A job counts one time, on the last day on which it reached ready. If the front d
 - After the sign-in, a mechanic sees "Pekerjaan saya" first. Each other person sees the queue.
 - Five wrong PINs in sequence lock the name for 15 minutes. The page shows the time of the next try. Phones that are already signed in continue to work. A sequence ends one day after its first wrong PIN.
 - The app gives the same answer for a wrong PIN and for an unknown name.
+- When the owner sets a new PIN for a person, the lock of that name opens immediately, and the count of its wrong PINs starts again at zero.
 - There is also a limit on wrong tries from one internet address, because an attacker can try one PIN on many names. All devices of the shop share one address, so this limit is higher: 30 wrong tries in 15 minutes lock the address for 15 minutes. The time starts at the first wrong try. All IPv6 addresses with the same first 64 bits count as one address.
+- A new PIN does not open the lock of an internet address, because this lock protects all names. The server also does not know which address the person uses. Thus the page has a different message for this lock: "Terlalu banyak percobaan yang salah dari jaringan internet ini. Coba lagi setelah pukul 10.15, atau pakai jaringan lain, misalnya data seluler." With mobile data, the person can sign in immediately. If the name is locked too, the page shows the message for the name, because a different network does not help.
 
 ### 6.2 Staff
 
-- The owner adds a staff member with a name, one or more roles and a PIN. Two active staff members cannot have the same name.
+- The owner adds a staff member with a name, one or more roles and a PIN. Two active staff members cannot have the same name. Capital and small letters from A to Z make no difference. A person is active until the owner removes them, also when their sign-in is stopped.
 - **Stop sign-in.** The app asks "Are you sure?" first. Then all sign-ins of that person end and the PIN does not work any more. The next request from each of their phones fails. A list that is on the screen goes away at the next update, in about 10 seconds.
-- **Set a new PIN.** This also ends all sign-ins of that person.
-- **Remove.** This stops the sign-in and removes the name from all lists of active staff. Old jobs and reports keep the name.
-- When a stopped or removed mechanic is the named mechanic of a waiting job, or the repair mechanic of a job that is not ready, the front desk sees a notice with these jobs. The front desk then gives each job to another mechanic or removes the name.
-- The last owner cannot be removed. For the last owner, "stop sign-in" is not available. They set a new PIN, which ends all other sign-ins.
+- **Set a new PIN.** This also ends all sign-ins of that person. A person whose sign-in is stopped gets the access back. An owner who sets their own PIN stays signed in on the phone that they use.
+- **Remove.** The app asks "Are you sure?" first. Then the access stops immediately, in the same way as "stop sign-in", and the name leaves all lists of active staff. The app shows the jobs that still need this mechanic: waiting jobs with their name, and jobs in repair or waiting for parts. The removal is complete when no such job is left. The owner cannot undo a removal, but can add the person again. Old jobs and reports keep the name.
+- **A removal that is not complete.** The staff page shows it under its own title, above the active staff, until it is complete. The app does not save this state. It finds the jobs again at each request, so the removal is also not complete if a ready job goes back to repair.
+- **Jobs of a stopped or removed mechanic.** The owner sees these jobs on the page of that person. The owner and the front desk also see a notice on the queue screen. They give each waiting job to another mechanic or to "Siapa saja" (no named mechanic). The job keeps its place in the queue order. A job in repair or waiting for parts keeps its status and needs another repair mechanic. A ready job keeps its mechanic, because the repair is done. The jobs of a stopped mechanic can also stay until the mechanic gets a new PIN.
+- The last owner cannot be removed. For the last owner, "stop sign-in" is not available. They set a new PIN, which ends all other sign-ins. An owner whose sign-in is stopped does not count, so the shop always has one owner who can sign in.
+- **Lost answers.** If the answer to a new person is lost and the owner changes the form, the app adds no second person. It says that the person is already saved with the first text, and gives a link to the page of that person. If the answer to a new PIN is lost, the app says that the new PIN is possibly saved, because the old one then does not work any more.
+- If the sign-in of an owner ends while the server does their change, the server changes nothing.
 - **First owner, or a lost owner PIN.** The operator of the hosting account makes a setup code with a command. The code works one time and stops after 24 hours. The owner types it on the page `/#/setup`, together with a name and a new PIN. For a wrong code, the page says "Kode ini salah, sudah dipakai, atau sudah kedaluwarsa (lebih dari 24 jam)." No other page has a link to this page. For an owner who has a PIN, the new PIN ends all sign-ins of that person. The code does not work for the name of a person who is not an owner. If the answer to the code is lost, the page says that the new PIN is possibly saved and gives a link to the sign-in page.
 
 ### 6.3 Customer link
@@ -316,7 +321,7 @@ The queue rule for "take next" also exists as one SQL statement, because two mec
 
 | Table             | Main fields                                                                                                                                                                                  |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `staff`           | id, name, roles, PIN hash, PIN salt, removed time                                                                                                                                            |
+| `staff`           | id, name, roles, PIN hash, PIN salt, removed time, request number (unique)                                                                                                                   |
 | `session`         | token hash, staff id, start time, end time                                                                                                                                                   |
 | `sign_in_failure` | key (keyed hash of the name or of the internet address), count, time of the first try, end of the lock                                                                                       |
 | `setup_code`      | code hash, end time, used time                                                                                                                                                               |
@@ -368,6 +373,7 @@ Tests use only these three seams:
 Necessary cases that are easy to miss:
 
 - Two "take next" requests at the same time, with one job and with two jobs.
+- Two owners who stop each other at the same time.
 - The same "add" request two times.
 - A stopped staff member who sends a change from an open page.
 - A repair that is ready at 23:59 and at 00:01 in `Asia/Jakarta`.
@@ -382,15 +388,16 @@ Necessary cases that are easy to miss:
 
 The shop confirmed these points. No question is open.
 
-| No. | Point                                                     | Answer                                                                                                         |
-| --- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 1   | A mechanic takes one more job while a job is in repair    | Permitted, after the question "Are you sure?"                                                                  |
-| 2   | The customer page after a cancellation                    | The word "Dibatalkan" for 24 hours                                                                             |
-| 3   | Access to the daily report                                | Only the owner                                                                                                 |
-| 4   | Access to the search of old jobs                          | The owner and the front desk                                                                                   |
-| 5   | Oldest devices of the shop                                | A phone with Android 9, and a laptop with Windows 10 and Google Chrome                                         |
-| 6   | A mechanic made a job ready by mistake                    | The mechanic can undo it until the job is collected. The report does not count the job until it is ready again |
-| 7   | A mechanic continues a job while another job is in repair | Permitted, after the question "Are you sure?"                                                                  |
+| No. | Point                                                     | Answer                                                                                                                      |
+| --- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A mechanic takes one more job while a job is in repair    | Permitted, after the question "Are you sure?"                                                                               |
+| 2   | The customer page after a cancellation                    | The word "Dibatalkan" for 24 hours                                                                                          |
+| 3   | Access to the daily report                                | Only the owner                                                                                                              |
+| 4   | Access to the search of old jobs                          | The owner and the front desk                                                                                                |
+| 5   | Oldest devices of the shop                                | A phone with Android 9, and a laptop with Windows 10 and Google Chrome                                                      |
+| 6   | A mechanic made a job ready by mistake                    | The mechanic can undo it until the job is collected. The report does not count the job until it is ready again              |
+| 7   | A mechanic continues a job while another job is in repair | Permitted, after the question "Are you sure?"                                                                               |
+| 8   | The jobs of a mechanic whom the owner removes             | The access stops immediately. The removal is complete when each job has another mechanic or, if it waits, no named mechanic |
 
 ## 12. Delivery steps
 

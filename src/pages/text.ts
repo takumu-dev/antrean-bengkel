@@ -42,6 +42,9 @@ export const text = {
     wrongNameOrPin: "Nama atau PIN salah.",
     locked: (time: string) =>
       `Terlalu banyak percobaan yang salah. Coba lagi setelah pukul ${time}.`,
+    /** A lock of the internet address. A new PIN does not open it. */
+    addressLocked: (time: string) =>
+      `Terlalu banyak percobaan yang salah dari jaringan internet ini. Coba lagi setelah pukul ${time}, atau pakai jaringan lain, misalnya data seluler.`,
     noAnswer: "Anda belum masuk. Periksa koneksi internet, lalu coba lagi.",
     signOut: "Keluar",
     notSignedOut: "Anda belum keluar. Periksa koneksi internet, lalu coba lagi.",
@@ -178,6 +181,7 @@ export const text = {
 
   staff: {
     title: "Karyawan",
+    loading: "Memuat daftar karyawan…",
     add: "Tambah karyawan",
     name: "Nama",
     roles: "Peran",
@@ -189,17 +193,24 @@ export const text = {
     accessStopped: "Akses dihentikan",
     newPin: "Buat PIN baru",
     newPinHint: "Setelah PIN diganti, karyawan ini harus masuk lagi di semua HP.",
+    newOwnPinHint: "Setelah PIN diganti, Anda harus masuk lagi di semua HP lain.",
     pinChanged: "PIN sudah diganti.",
+    pinPossiblySaved:
+      "Tidak ada jawaban dari server. PIN baru mungkin sudah tersimpan. Simpan lagi untuk memastikan.",
+    firstTextIsSaved: "Karyawan ini sudah tersimpan dengan data pertama. Periksa lagi datanya.",
     stopAccess: "Hentikan akses",
     stopQuestion: (name: string) =>
       `Hentikan akses ${name}? ${name} akan keluar dari semua HP dan PIN lama tidak berlaku lagi.`,
     yesStop: "Ya, hentikan",
     remove: "Hapus karyawan",
     removeQuestion: (name: string) =>
-      `Hapus ${name} dari daftar karyawan? Nama ini tetap ada di data motor dan laporan lama.`,
+      `Hapus ${name}? Aksesnya langsung berhenti. Nama ini tetap ada di data motor dan laporan lama.`,
     yesRemove: "Ya, hapus",
+    removalNotComplete: "Penghapusan belum selesai",
+    endOfRemoval: "Penghapusan selesai setelah semua motor dipindahkan.",
+    jobsToMove: "Motor yang masih perlu mekanik lain",
     lastOwner:
-      "Ini satu-satunya pemilik, jadi aksesnya tidak bisa dihentikan dan namanya tidak bisa dihapus.",
+      "Ini satu-satunya pemilik yang bisa masuk, jadi aksesnya tidak bisa dihentikan dan namanya tidak bisa dihapus.",
     tvAddress: "Alamat TV",
     tvExplanation: "Buka alamat ini di TV ruang tunggu.",
     openTv: "Buka layar TV",

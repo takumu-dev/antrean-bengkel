@@ -10,6 +10,7 @@ import {
   type StatusChangeRequest,
   type TakeNextRequest,
 } from "../shared/job.ts";
+import type { JobToMove, NewStaffMember, StaffRecord } from "../shared/staff-record.ts";
 import {
   isStaffRole,
   staffIdHeader,
@@ -35,9 +36,20 @@ export function onRefusedSignIn(listener: () => void): () => void {
   };
 }
 
+export interface QueueAnswer {
+  readonly jobs: readonly QueueJob[];
+  /** The numbers of the jobs that need another mechanic. Only the front desk gets them. */
+  readonly jobIdsToMove: readonly number[];
+}
+
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
-export async function fetchJobs(): Promise<readonly QueueJob[] | undefined> {
-  return readJobs((await send("/api/jobs"))?.body);
+export async function fetchQueue(): Promise<QueueAnswer | undefined> {
+  const answer = await send("/api/jobs");
+  const jobs = readJobs(answer?.body);
+  const ids = readProperty(answer?.body, "jobIdsToMove") ?? [];
+  return jobs !== undefined && Array.isArray(ids) && ids.every((id) => typeof id === "number")
+    ? { jobs, jobIdsToMove: ids }
+    : undefined;
 }
 
 /** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
@@ -57,7 +69,7 @@ export async function fetchSession(): Promise<StaffMember | "signed_out" | undef
 export type SignInResult =
   | { readonly outcome: "signed_in"; readonly person: StaffMember }
   | { readonly outcome: "wrong_name_or_pin" | "wrong_code" | "name_taken" | "no_answer" }
-  | { readonly outcome: "locked"; readonly lockEnd: Date };
+  | { readonly outcome: "locked" | "address_locked"; readonly lockEnd: Date };
 
 export function signIn(input: SignInRequest): Promise<SignInResult> {
   return sendSignIn("/api/sign-in", input);
@@ -75,8 +87,8 @@ async function sendSignIn(address: string, input: SignInRequest): Promise<SignIn
   }
   const error = readProperty(answer?.body, "error");
   const lockEnd = readProperty(answer?.body, "lockEnd");
-  if (error === "locked" && typeof lockEnd === "string") {
-    return { outcome: "locked", lockEnd: new Date(lockEnd) };
+  if ((error === "locked" || error === "address_locked") && typeof lockEnd === "string") {
+    return { outcome: error, lockEnd: new Date(lockEnd) };
   }
   if (error === "wrong_name_or_pin" || error === "wrong_code" || error === "name_taken") {
     return { outcome: error };
@@ -165,6 +177,59 @@ export async function changeStatus(
   return { outcome: "not_saved" };
 }
 
+/** Returns `undefined` if the server cannot be reached or does not give a correct answer. */
+export async function fetchStaff(): Promise<readonly StaffRecord[] | undefined> {
+  const staff = readProperty((await send("/api/staff"))?.body, "staff");
+  return Array.isArray(staff) && staff.every(isStaffRecord) ? staff : undefined;
+}
+
+export type SaveStaffResult =
+  { readonly outcome: "saved"; readonly person: StaffRecord } | { readonly outcome: "not_saved" };
+
+export type AddStaffResult =
+  | { readonly outcome: "saved" | "earlier_try_saved"; readonly person: StaffRecord }
+  | { readonly outcome: "name_taken" | "not_saved" };
+
+/** The person is saved only if the server says so. */
+export async function saveNewStaffMember(
+  input: NewStaffMember,
+  senderId: number,
+): Promise<AddStaffResult> {
+  const answer = await sendChange("/api/staff", input, senderId);
+  const error = readProperty(answer?.body, "error");
+  const earlierPerson = readProperty(answer?.body, "person");
+  if (error === "earlier_try_saved" && isStaffRecord(earlierPerson)) {
+    return { outcome: error, person: earlierPerson };
+  }
+  return error === "name_taken" ? { outcome: error } : readSaveStaffResult(answer);
+}
+
+/** This also gives the access back to a person whose access is stopped. */
+export async function setPin(
+  staffId: number,
+  pin: string,
+  senderId: number,
+): Promise<SaveStaffResult> {
+  const address = `/api/staff/${staffId.toString()}/pin`;
+  return readSaveStaffResult(await sendChange(address, { pin }, senderId));
+}
+
+export async function endAccess(
+  staffId: number,
+  change: "stop" | "remove",
+  senderId: number,
+): Promise<SaveStaffResult> {
+  const address = `/api/staff/${staffId.toString()}/${change}`;
+  return readSaveStaffResult(await sendChange(address, {}, senderId));
+}
+
+function readSaveStaffResult(answer: Answer | undefined): SaveStaffResult {
+  const isSaved = answer?.status === 200 || answer?.status === 201;
+  return isSaved && isStaffRecord(answer.body)
+    ? { outcome: "saved", person: answer.body }
+    : { outcome: "not_saved" };
+}
+
 interface Answer {
   readonly status: number;
   readonly body: unknown;
@@ -172,7 +237,13 @@ interface Answer {
 
 function sendChange(
   address: string,
-  input: NewJob | TakeNextRequest | StatusChangeRequest | Record<string, never>,
+  input:
+    | NewJob
+    | TakeNextRequest
+    | StatusChangeRequest
+    | NewStaffMember
+    | Pick<NewStaffMember, "pin">
+    | Record<string, never>,
   staffId: number,
 ): Promise<Answer | undefined> {
   return send(address, post(input, { [staffIdHeader]: staffId.toString() }));
@@ -234,11 +305,15 @@ function isJobEvent(value: unknown): value is JobEvent {
   );
 }
 
-function isQueueJob(value: unknown): value is QueueJob {
+export function isQueueJob(value: unknown): value is QueueJob {
   return isStaffJob(value) && isOpenState(value.status);
 }
 
 function isStaffJob(value: unknown): value is StaffJob {
+  return isJobToMove(value) && typeof readProperty(value, "version") === "number";
+}
+
+function isJobToMove(value: unknown): value is JobToMove {
   const customerName = readProperty(value, "customerName");
   return (
     typeof readProperty(value, "id") === "number" &&
@@ -247,8 +322,7 @@ function isStaffJob(value: unknown): value is StaffJob {
     typeof readProperty(value, "problem") === "string" &&
     isJobState(readProperty(value, "status")) &&
     isStaffNameOrNull(readProperty(value, "namedMechanic")) &&
-    isStaffNameOrNull(readProperty(value, "repairMechanic")) &&
-    typeof readProperty(value, "version") === "number"
+    isStaffNameOrNull(readProperty(value, "repairMechanic"))
   );
 }
 
@@ -265,4 +339,15 @@ function isStaffName(value: unknown): value is StaffName {
 function isStaffMember(value: unknown): value is StaffMember {
   const roles = readProperty(value, "roles");
   return isStaffName(value) && Array.isArray(roles) && roles.every(isStaffRole);
+}
+
+export function isStaffRecord(value: unknown): value is StaffRecord {
+  const jobsToMove = readProperty(value, "jobsToMove");
+  return (
+    isStaffMember(value) &&
+    typeof readProperty(value, "accessStopped") === "boolean" &&
+    typeof readProperty(value, "isRemoved") === "boolean" &&
+    Array.isArray(jobsToMove) &&
+    jobsToMove.every(isJobToMove)
+  );
 }
