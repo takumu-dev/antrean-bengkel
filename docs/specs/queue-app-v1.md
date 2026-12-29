@@ -33,7 +33,7 @@ All screens are in Indonesian. The time zone is `Asia/Jakarta` (UTC+7, no summer
 | Named mechanic  | The mechanic that the front desk gives a job to, for example because the customer asked for them. A job can have no named mechanic.      |
 | Repair mechanic | The mechanic who does the repair. The job gets this name when a mechanic takes it.                                                       |
 | Queue order     | The order in which the server saved the jobs. The clock of a phone has no effect.                                                        |
-| Number in front | The number of waiting jobs that must start before this job. See section 5.2.                                                             |
+| Number in front | The number of older waiting jobs that can make this job wait longer. See section 5.2.                                                    |
 | Completed job   | A job that is ready or collected. See section 5.6.                                                                                       |
 | Customer link   | A private address that shows one job.                                                                                                    |
 | TV address      | A private address that shows the TV page.                                                                                                |
@@ -62,7 +62,7 @@ One staff member can have more than one role. The server checks the role at each
 5. As a mechanic, I press one button to get the next motorcycle, so that I do not walk to the front desk.
 6. As a mechanic, I change the status with one tap.
 7. As a customer, I see on the TV or on my phone when my motorcycle is ready.
-8. As a customer, I see how many motorcycles must start before mine.
+8. As a customer, I see how many motorcycles can make mine wait longer.
 9. As the owner, I see each day how many repairs are done, in total and for each mechanic.
 10. As the owner or front desk staff, I find an old job by its plate number.
 11. As the owner, I stop the sign-in of a staff member immediately when a phone is lost or a person leaves.
@@ -125,12 +125,10 @@ Rules for the return of a cancelled job:
 
 **Queue rule.** "Take next" gives a mechanic the oldest waiting job that has their name as named mechanic, or that has no named mechanic. "Oldest" uses the queue order. A mechanic cannot select a different job.
 
-**Number in front.** For a waiting job J, count the waiting jobs that are earlier in the queue order and that have:
+**Number in front.** For a waiting job J, count waiting jobs that are earlier in the queue order:
 
-- no named mechanic, or
-- the same named mechanic as J.
-
-A job with no named mechanic counts only the earlier jobs with no named mechanic.
+- If J has no named mechanic, count all of them.
+- If J has a named mechanic, count the jobs with the same named mechanic and the jobs with no named mechanic.
 
 Example, when all six jobs wait:
 
@@ -138,19 +136,24 @@ Example, when all six jobs wait:
 | ----------- | -------------- | --------------- | ------------- |
 | 1           | none           | 0               | none          |
 | 2           | Budi           | 1               | 1             |
-| 3           | none           | 1               | 1             |
+| 3           | none           | 2               | 1, 2          |
 | 4           | Andi           | 2               | 1, 3          |
 | 5           | Budi           | 3               | 1, 2, 3       |
-| 6           | none           | 2               | 1, 3          |
+| 6           | none           | 5               | 1, 2, 3, 4, 5 |
+
+The number can be too high, but it is never too low. For a job with a named mechanic, only the work of this mechanic is important. A mechanic with no older job of their own can take J before a different mechanic takes the jobs with their name. In the example, a third mechanic takes jobs 1, 3 and 6, so job 6 can start after two jobs and not after five.
 
 These statements must always be true:
 
-- "Take next" never starts a job with a number in front that is more than 0.
+- The number is never too low. If nobody corrects, returns or moves a job, at most this number of jobs starts before J. For a job with a named mechanic, this counts only the jobs that this mechanic starts.
+- "Take next" starts a job with a number in front that is more than 0 only if this job has no named mechanic, and no job in front is for the mechanic who takes it.
 - A new job never changes the number of an earlier job.
 - The number of a job goes up only after a correction by the front desk, a change of a named mechanic, or the return of a cancelled job. One change of a named mechanic changes the number of each other job by one or not at all, and it never changes the number of an earlier job.
 - Only waiting jobs have a number in front.
 
 **Rejected rule:** a mechanic first takes all jobs with their own name. With that rule, a later customer can start before a customer who sees 0.
+
+**Rejected rule:** a job with no named mechanic counts only the earlier jobs with no named mechanic. With that rule, a customer can see 0 while all mechanics at work take their own earlier jobs first.
 
 ### 5.3 "Take next" and "continue" in special cases
 
@@ -390,7 +393,7 @@ If the shop goes past the daily request limit, the Worker returns an error page 
 
 Tests use only these three seams:
 
-1. **Queue rules**, as pure functions. Property tests make random queues and check the four statements of section 5.2.
+1. **Queue rules**, as pure functions. Property tests make random queues and check the statements of section 5.2.
 2. **The HTTP API of the Worker**, with a local D1 database and a fake clock. Most tests are here: status flow, roles, sign-in, lock, repeated requests, version conflicts, report and deletion of names.
 3. **The browser**, with a small number of tests: add a job and see it on a second device, take next, lost connection, TV and customer link.
 

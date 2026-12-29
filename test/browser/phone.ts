@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { isQueueJob, isStaffRecord, readJob } from "../../src/pages/api.ts";
+import { isQueueJob, isStaffRecord, readJob, readJobs } from "../../src/pages/api.ts";
 import type { JobWithHistory, QueueJob } from "../../src/shared/job.ts";
 import type { StaffRecord } from "../../src/shared/staff-record.ts";
 import type { StaffRole } from "../../src/shared/staff.ts";
@@ -103,6 +103,13 @@ export async function fetchJob(phone: APIRequestContext, jobId: number): Promise
   const job = readJob(await (await phone.get(`/api/jobs/${jobId.toString()}`)).json());
   if (job === undefined) throw new Error("The answer is not a motorcycle");
   return job;
+}
+
+export async function fetchJobs(phone: APIRequestContext): Promise<readonly QueueJob[]> {
+  const response = await phone.get("/api/jobs");
+  const jobs = readJobs(await response.json());
+  if (jobs === undefined) throw new Error("The server sent no list of jobs");
+  return jobs;
 }
 
 /** One of the changes that the front desk can make to the job that it sees now. */

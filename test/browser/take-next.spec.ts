@@ -1,16 +1,9 @@
-import {
-  expect,
-  type APIRequestContext,
-  type Locator,
-  type Page,
-  type Route,
-} from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import type { QueueJob, TakeNextRequest } from "../../src/shared/job.ts";
 import { formatPlate } from "../../src/shared/plate.ts";
 import { jobsToTake, numberInFront } from "../../src/shared/queue-rules.ts";
-import { readJobs } from "../../src/pages/api.ts";
 import { findProblems } from "./find-problems.ts";
-import { samplePin, signIn, test, type Name } from "./phone.ts";
+import { fetchJobs, samplePin, signIn, test, type Name } from "./phone.ts";
 import { stopTime, tap } from "./tap.ts";
 
 const agus = { id: 3, name: "Agus" };
@@ -48,13 +41,6 @@ async function openMyWork(page: Page, person: Name = "Agus"): Promise<void> {
   await page.goto("/");
   await page.getByRole("link", { name: "Pekerjaan saya" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Pekerjaan saya" })).toBeVisible();
-}
-
-async function fetchJobs(request: APIRequestContext): Promise<readonly QueueJob[]> {
-  const response = await request.get("/api/jobs");
-  const jobs = readJobs(await response.json());
-  if (jobs === undefined) throw new Error("The server sent no list of jobs");
-  return jobs;
 }
 
 function readRequest(route: Route): TakeNextRequest {
@@ -756,7 +742,7 @@ test("the queue shows the mechanics, and the number in front uses the named mech
   await expect(page.getByRole("region").getByRole("link")).toContainText([
     "Ganti oli · Mekanik: Rian",
     "Tidak ada motor di depan · Untuk Joko",
-    "Tidak ada motor di depan",
+    "1 motor di depan",
     "1 motor di depan · Untuk Agus",
   ]);
 });

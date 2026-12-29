@@ -137,8 +137,8 @@ test("a job that goes back to waiting has its old place and its named mechanic",
 
   expect(job).toMatchObject({ namedMechanic: { id: joko }, repairMechanic: null });
   const jobs = await fetchOpenJobs();
-  // Job 1 is in repair. Job 5 has job 2 in front again.
-  expect(jobs.map((other) => numberInFront(other, jobs))).toEqual([null, 0, 0, 1, 2, 1]);
+  // Job 1 is in repair. Jobs 3, 5 and 6 have job 2 in front again.
+  expect(jobs.map((other) => numberInFront(other, jobs))).toEqual([null, 0, 1, 1, 2, 4]);
 });
 
 test("the front desk gives a repair to a different mechanic who has access", async () => {

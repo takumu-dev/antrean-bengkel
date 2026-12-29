@@ -15,8 +15,10 @@ export interface Work {
 }
 
 /**
- * Section 5.2 of the specification: the waiting jobs that must start before this job. A job that does
- * not wait has no number in front.
+ * Section 5.2 of the specification: the older waiting jobs that can make this job wait longer. Without
+ * a named mechanic, these are all older jobs, because each mechanic can have their own older jobs. The
+ * number can be too high, because a mechanic with no older job of their own can take this job first. A
+ * job that does not wait has no number in front.
  */
 export function numberInFront(job: Place, jobs: readonly Place[]): number | null {
   if (job.status !== "waiting") return null;
@@ -24,7 +26,9 @@ export function numberInFront(job: Place, jobs: readonly Place[]): number | null
     (other) =>
       other.status === "waiting" &&
       other.id < job.id &&
-      (other.namedMechanic === null || other.namedMechanic.id === job.namedMechanic?.id),
+      (job.namedMechanic === null ||
+        other.namedMechanic === null ||
+        other.namedMechanic.id === job.namedMechanic.id),
   ).length;
 }
 

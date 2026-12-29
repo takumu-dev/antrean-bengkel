@@ -46,10 +46,10 @@ test("the queue shows the open jobs by status, and the number in front of each w
   await expect(waiting).toContainText([
     "Tidak ada motor di depan",
     "1 motor di depan",
-    "1 motor di depan",
+    "2 motor di depan",
     "2 motor di depan",
     "3 motor di depan",
-    "2 motor di depan",
+    "5 motor di depan",
   ]);
 });
 
@@ -120,7 +120,7 @@ test("the front desk adds a motorcycle, and gets a QR code of the customer page"
   await page.getByRole("link", { name: "Buka halaman pelanggan" }).click();
   await expect(heading(page, "Status motor Anda")).toBeVisible();
   await expect(page.getByText("AG 7315 XE")).toBeVisible();
-  await expect(page.getByText("3 motor di depan motor Anda")).toBeVisible();
+  await expect(page.getByText("6 motor di depan motor Anda")).toBeVisible();
 });
 
 test("the app asks before it adds a plate that is already in the queue", async ({ page }) => {

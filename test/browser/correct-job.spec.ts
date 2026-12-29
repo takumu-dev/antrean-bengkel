@@ -8,6 +8,7 @@ import {
   changeJob,
   endAccess,
   fetchJob,
+  fetchJobs,
   makeReady,
   newPhone,
   signIn,
@@ -79,8 +80,12 @@ test("a motorcycle that goes back to waiting has its old place in the queue", as
   await save(page).click();
 
   await expect(page.getByRole("status")).toHaveText("Menunggu");
-  // It is the oldest one without a name.
-  await expect(page.getByText("Tidak ada motor di depan")).toBeVisible();
+  // It is the oldest one without a name, so only jobs with the name of a mechanic are in front.
+  const jobs = await fetchJobs(phoneOfDewi);
+  const older = jobs.filter(({ id, status }) => status === "waiting" && id < job.id);
+  expect(older.filter(({ namedMechanic }) => namedMechanic === null)).toEqual([]);
+  const count = older.length === 0 ? "Tidak ada" : older.length.toString();
+  await expect(page.getByText(`${count} motor di depan`, { exact: true })).toBeVisible();
   expect((await takeJob(phone)).id).toBe(job.id);
   await makeReady(phone, job.id);
   await phone.dispose();
